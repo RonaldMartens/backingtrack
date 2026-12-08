@@ -60,7 +60,7 @@ function setStatus(msg, kind = "info", spinning = false) {
 
 function setBusy(b) {
   state.busy = b;
-  ["btnGenerate", "btnPreview", "btnAnalyze"].forEach((id) => ($(id).disabled = b));
+  ["btnGenerate", "btnPreview", "btnAnalyze", "btnMeditate"].forEach((id) => ($(id).disabled = b));
 }
 
 function fmtSize(bytes) {
@@ -127,6 +127,13 @@ async function init() {
     );
   });
 
+  $("percStyle").append(option("auto", "Automatisch (passend bij genre)"));
+  (opts.perc_styles || []).forEach((p) => $("percStyle").append(option(p.value, p.label)));
+  $("inst_percussion")?.addEventListener("change", updatePercStyle);
+  updatePercStyle();
+
+  initMeditation(opts.meditation);
+
   const savedKey = load("bt_api_key");
   if (savedKey) { $("apiKey").value = savedKey; $("rememberKey").checked = true; }
 
@@ -152,6 +159,17 @@ function bindEvents() {
   });
   $("btnClearProfile").addEventListener("click", () => clearProfile(true));
   $("btnGenerate").addEventListener("click", generate);
+  $("modeBacking").addEventListener("click", () => setMode("backing"));
+  $("modeMeditation").addEventListener("click", () => setMode("meditation"));
+  $("mStyle").addEventListener("change", () => updateMedForm(true));
+  $("mVoice").addEventListener("change", () => {
+    // de stem spreekt de Yoga Nidra-tekst: aanzetten bij zen schakelt dus naar Yoga Nidra
+    if ($("mVoice").checked && $("mStyle").value !== "yoga_nidra") {
+      $("mStyle").value = "yoga_nidra";
+      updateMedForm(true);
+    } else updateMedForm(false);
+  });
+  $("btnMeditate").addEventListener("click", meditate);
   $("btnPreview").addEventListener("click", preview);
   $("btnRefresh").addEventListener("click", loadSessions);
   $("sessionSearch").addEventListener("input", renderSessions);
@@ -276,6 +294,143 @@ function clearProfile(resetInput) {
   updateProgression();
 }
 
+function updatePercStyle() {
+  const on = $("inst_percussion") ? $("inst_percussion").checked : false;
+  $("percStyleWrap").classList.toggle("hidden", !on);
+}
+
+// ------------------------------------------------------------------ meditatie
+function initMeditation(m) {
+  if (!m) return;
+  m.styles.forEach((x) => $("mStyle").append(option(x.value, x.label)));
+  for (let v = m.limits.minutes[0]; v <= m.limits.minutes[1]; v += 5) $("mMinutes").append(option(String(v), `${v} min`));
+  $("mMinutes").value = "20";
+  m.roots.forEach((r) => $("mRoot").append(option(r, r)));
+  $("mRoot").value = "D";
+  m.scales.forEach((x) => $("mScale").append(option(x.value, x.label)));
+  m.nature.forEach((x) => $("mNature").append(option(x.value, x.label)));
+  $("mNature").value = "ocean";
+  state.medLimits = m.limits;
+  updateMedForm(false);
+  setMode(load("bt_mode") === "meditation" ? "meditation" : "backing");
+}
+
+function setMode(mode) {
+  state.mode = mode;
+  store("bt_mode", mode);
+  $("modeSwitch").dataset.mode = mode;
+  $("modeBacking").classList.toggle("on", mode === "backing");
+  $("modeMeditation").classList.toggle("on", mode === "meditation");
+  $("backingForm").classList.toggle("hidden", mode !== "backing");
+  $("meditationForm").classList.toggle("hidden", mode !== "meditation");
+}
+
+function updateMedForm(styleChanged) {
+  const nidra = $("mStyle").value === "yoga_nidra";
+  if (!nidra) $("mVoice").checked = false;            // zen = altijd zonder stem
+  else if (styleChanged) $("mVoice").checked = true;  // Yoga Nidra = standaard met stem
+  $("mNidraCard").classList.toggle("hidden", !nidra);
+  $("mVoiceSub").textContent = !nidra
+    ? "Zen is zonder stem. Zet de stem aan voor Yoga Nidra met gesproken begeleiding."
+    : $("mVoice").checked
+      ? "Aan: Engelse vrouwenstem (Kokoro, af_nicole) – dezelfde als de Guided Relaxation in FreqHeal."
+      : "Uit: Yoga Nidra als alleen muziek, met dezelfde fases.";
+  $("mVoiceOpts").classList.toggle("hidden", !$("mVoice").checked);
+  if (styleChanged) {
+    // passende standaarden: Yoga Nidra = langer, rustiger, zonder melodie die met de stem botst
+    $("mFlute").checked = !nidra;
+    $("mScale").value = nidra ? "major_penta" : "yo";
+    if (nidra && parseInt($("mMinutes").value) < 30) $("mMinutes").value = "30";
+  }
+  $("mStyleHint").textContent = nidra
+    ? "Yoga Nidra: 8 fases van ontspanning naar diepe rust en weer terug. Met stem duurt een sessie minstens ±20 minuten."
+    : "Zen: aankomen · verdiepen · stilte · terugkeren. Drie klankschaalslagen openen en sluiten de sessie.";
+  updateVoiceHint();
+}
+
+function updateVoiceHint() {
+  const v = state.health && state.health.voice;
+  const hint = $("mVoiceHint");
+  if (!v) { hint.textContent = ""; return; }
+  if (!v.available) {
+    hint.textContent = "⚠︎ De stem is niet geïnstalleerd: installeer Node.js en draai ./install.sh opnieuw.";
+    hint.className = "text-xs text-amber-300";
+  } else if (v.missing > 0) {
+    hint.textContent = `De stem wordt de eerste keer voorbereid (${v.total - v.missing}/${v.total} zinnen klaar): dat kan zo'n ${Math.max(1, Math.round(v.missing * 4 / 60))} minuten duren. Daarna gaat het snel.`;
+    hint.className = "text-xs text-slate-400";
+  } else {
+    hint.textContent = "✓ Stem klaar. Een eigen sankalpa kost bij genereren een halve minuut extra.";
+    hint.className = "text-xs text-emerald-300";
+  }
+}
+
+function buildMedRequest() {
+  const seed = $("mSeed").value.trim();
+  return {
+    song_name: $("mName").value.trim() || null,
+    style: $("mStyle").value,
+    duration_minutes: parseInt($("mMinutes").value),
+    root: $("mRoot").value,
+    scale: $("mScale").value,
+    tuning: parseInt($("mTuning").value),
+    density: $("mDensity").value,
+    drone: $("mDrone").checked,
+    pad: $("mPad").checked,
+    bowls: $("mBowls").checked,
+    flute: $("mFlute").checked,
+    nature: $("mNature").value,
+    transition_bells: $("mBells").checked,
+    voice: $("mVoice").checked,
+    voice_mode: $("mVoiceMode").value,
+    sankalpa: $("mSankalpa").value.trim(),
+    ending: $("mEnding").value,
+    stems: $("mStems").checked,
+    seed: seed ? parseInt(seed) : null,
+  };
+}
+
+async function meditate() {
+  const req = buildMedRequest();
+  const v = state.health && state.health.voice;
+  const firstVoice = req.style === "yoga_nidra" && req.voice && v && v.missing > 0;
+  setBusy(true);
+  setStatus(firstVoice
+    ? "Stem voorbereiden en meditatie renderen… de eerste keer kan dit een kwartier duren. Laat deze pagina open."
+    : `Meditatie van ${req.duration_minutes} minuten renderen… (±${Math.max(1, Math.round(req.duration_minutes / 6))} min)`, "info", true);
+  try {
+    const res = await api("/api/meditation", req);
+    let full = res;
+    try { full = { ...res, ...(await api(`/api/sessions/${encodeURIComponent(res.id)}`)) }; } catch (_) {}
+    showResult(full);
+    setStatus(`Klaar: ${res.folder}` + warnText(res.warnings));
+    loadSessions();
+    checkHealth();
+  } catch (e) {
+    setStatus("Meditatie maken mislukt: " + e.message, "error");
+  } finally {
+    setBusy(false);
+  }
+}
+
+function restoreMeditation(q) {
+  setMode("meditation");
+  $("mName").value = q.song_name || "";
+  for (const [id, key] of [["mStyle", "style"], ["mRoot", "root"], ["mScale", "scale"], ["mDensity", "density"],
+                           ["mNature", "nature"], ["mVoiceMode", "voice_mode"], ["mEnding", "ending"]])
+    if (q[key] != null) $(id).value = q[key];
+  $("mMinutes").value = String(q.duration_minutes || 20);
+  $("mTuning").value = String(q.tuning || 440);
+  for (const [id, key] of [["mDrone", "drone"], ["mPad", "pad"], ["mBowls", "bowls"], ["mFlute", "flute"],
+                           ["mBells", "transition_bells"], ["mVoice", "voice"], ["mStems", "stems"]])
+    $(id).checked = q[key] !== false;
+  $("mVoice").checked = q.style === "yoga_nidra" && q.voice !== false;
+  $("mSankalpa").value = q.sankalpa || "";
+  $("mSeed").value = state.lastResult && state.lastResult.seed != null ? state.lastResult.seed : "";
+  updateMedForm(false);
+  setStatus("Instellingen van deze meditatie staan klaar. Met dezelfde seed krijg je dezelfde muziek.");
+  if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
 // ------------------------------------------------------------------ genereren
 function buildRequest() {
   const prog = $("progression").value;
@@ -302,6 +457,7 @@ function buildRequest() {
     fade_outro: $("fade").checked,
     fade_bars: parseInt($("fadeBars").value),
     instruments,
+    perc_style: $("percStyle").value,
     formats,
     seed: seed ? parseInt(seed) : null,
     humanize: $("humanize").checked,
@@ -355,10 +511,16 @@ function showResult(r) {
   if (r.id !== prevId) refreshOpenWindows();
   $("result").classList.remove("hidden");
   $("resTitle").textContent = r.title || r.folder;
+  const med = r.mode === "meditation";
   const genreLabel = (state.options.genres.find((g) => g.value === r.genre) || {}).label || r.genre;
-  $("resMeta").textContent =
-    `${genreLabel} · ${r.key} · ${r.bpm} BPM · ${r.bars} maten · ${fmtTime(r.duration_seconds)}` +
-    (r.seed != null ? ` · seed ${r.seed}` : r.source === "studio" ? " · gemaakt met de HTML-app" : "");
+  const mi = r.meditation || {};
+  $("resMeta").textContent = med
+    ? `🧘 ${mi.style_label || "Meditatie"} · ${r.key} · A = ${mi.tuning || 440} Hz · ${fmtTime(r.duration_seconds)}` +
+      (mi.voice ? ` · met stem (${mi.voice_mode === "e2e" ? "oor tot oor" : "stereo"})` : "") + (r.seed != null ? ` · seed ${r.seed}` : "")
+    : `${genreLabel} · ${r.key} · ${r.bpm} BPM · ${r.bars} maten · ${fmtTime(r.duration_seconds)}` +
+      (r.seed != null ? ` · seed ${r.seed}` : r.source === "studio" ? " · gemaakt met de HTML-app" : "");
+  $("btnChords").classList.toggle("hidden", med);
+  $("btnSoloGuide").classList.toggle("hidden", med);
   $("resZip").href = API_BASE + r.zip_url;
   $("resPath").textContent = r.path;
 
@@ -386,12 +548,14 @@ function showResult(r) {
   r.sections.forEach((s) => {
     const block = el("div", {
       class: `sec-${s.name} flex items-center justify-center border-r border-black/30 overflow-hidden`,
-      title: `${s.label} – ${s.bars} maten`,
+      title: med ? `${s.label} – ${fmtTime(s.start_bar * 4)}–${fmtTime((s.start_bar + s.bars) * 4)}` : `${s.label} – ${s.bars} maten`,
     });
     block.style.flexGrow = s.bars;
     block.style.opacity = 0.55 + s.energy * 0.45;
     const solo = soloAt(r, s);
-    block.textContent = (solo ? "🎸" : "") + (s.bars >= 6 ? s.label.replace("Couplet", "C").replace("Refrein", "R") : "");
+    const total = r.sections.reduce((a, x) => a + x.bars, 0) || 1;
+    block.textContent = med ? (s.bars / total > 0.09 ? s.label.split(" ")[0] : "")
+      : (solo ? "🎸" : "") + (s.bars >= 6 ? s.label.replace("Couplet", "C").replace("Refrein", "R") : "");
     if (solo) { block.style.boxShadow = "inset 0 -4px 0 #ec4899"; block.title += ` · Solo ${solo.number}`; }
     tl.append(block);
   });
@@ -402,8 +566,9 @@ function showResult(r) {
     sec.append(
       el("div", { class: "flex gap-2 items-baseline" },
         el("span", { class: `sec-${s.name} w-2 h-2 rounded-full flex-none translate-y-[-1px]` }),
-        el("span", { class: "w-24 flex-none text-slate-300", text: s.label }),
-        el("span", { class: "hidden sm:inline w-20 flex-none text-slate-500 text-xs", text: `maat ${s.start_bar + 1}–${s.start_bar + s.bars}` }),
+        el("span", { class: (med ? "w-44" : "w-24") + " flex-none text-slate-300", text: s.label }),
+        el("span", { class: "hidden sm:inline w-20 flex-none text-slate-500 text-xs",
+                     text: med ? `${fmtTime(s.start_bar * 4)}–${fmtTime((s.start_bar + s.bars) * 4)}` : `maat ${s.start_bar + 1}–${s.start_bar + s.bars}` }),
         el("span", { class: "min-w-0 flex-1 text-slate-400 font-mono text-xs leading-relaxed break-words", text: s.chords.join(" · ") }),
         soloAt(r, s) ? el("span", { class: "flex-none text-[10px] px-1.5 rounded bg-pink-500/20 text-pink-300", text: `🎸 solo ${soloAt(r, s).number}` }) : ""
       )
@@ -430,6 +595,7 @@ function showResult(r) {
     files.append(row);
   });
   renderSoloBox(r);
+  $("soloBox").classList.toggle("hidden", med);
   if (window.innerWidth < 1024 && !state.keepScroll) $("result").scrollIntoView({ behavior: "smooth" });
   state.keepScroll = false;
 }
@@ -608,7 +774,8 @@ function renderSessions() {
     const top = el("div", { class: "flex justify-between gap-3 min-w-0" },
       el("span", { class: "truncate min-w-0", text: s.title && s.title !== s.id ? s.title : s.id }),
       el("span", { class: "text-slate-500 text-xs flex-none", text: (s.created || "").replace("T", " ").slice(0, 16) }));
-    const meta = [s.key, s.bpm ? `${s.bpm} BPM` : "", s.duration_seconds ? fmtTime(s.duration_seconds) : "",
+    const isMed = s.genre === "meditation";
+    const meta = [isMed ? "🧘 meditatie" : "", s.key, s.bpm && !isMed ? `${s.bpm} BPM` : "", s.duration_seconds ? fmtTime(s.duration_seconds) : "",
                   s.source === "studio" ? "HTML-app" : ""].filter(Boolean).join(" · ");
     btn.append(top, el("div", { class: "text-xs text-slate-500 truncate", text: meta + (s.title && s.title !== s.id ? `  ·  ${s.id}` : "") }));
     btn.addEventListener("click", () => openSession(s.id));
@@ -630,6 +797,8 @@ async function checkHealth() {
   const b = $("healthBadge");
   try {
     const h = await api("/api/health");
+    state.health = h;
+    updateVoiceHint();
     const audio = h.fluidsynth && h.soundfont;
     b.textContent = audio ? "Audio ✓" : "Alleen MIDI";
     b.className = "text-xs px-2 py-1 rounded-full " + (audio ? "bg-emerald-500/15 text-emerald-300" : "bg-amber-500/15 text-amber-300");
@@ -645,6 +814,8 @@ async function checkHealth() {
 function restoreSettings(r) {
   const q = r && r.request;
   if (!q) return;
+  if (r.mode === "meditation") return restoreMeditation(q);
+  setMode("backing");
   if (r.profile && q.reference) { $("reference").dataset.touched = "1"; $("reference").removeAttribute("readonly"); $("reference").value = q.reference; applyProfile(r.profile, q.reference); }
   else clearProfile(true);
   $("mood").value = q.mood || $("mood").value;
@@ -665,6 +836,9 @@ function restoreSettings(r) {
   $("fadeBarsWrap").classList.toggle("hidden", !q.fade_outro);
   $("fadeBars").value = String(q.fade_bars || 8);
   for (const [k, v] of Object.entries(q.instruments || {})) if ($("inst_" + k)) $("inst_" + k).checked = !!v;
+  if ($("inst_percussion") && !("percussion" in (q.instruments || {}))) $("inst_percussion").checked = false;
+  $("percStyle").value = [...$("percStyle").options].some((o) => o.value === q.perc_style) ? q.perc_style : "auto";
+  updatePercStyle();
   $("fmtWav").checked = (q.formats || []).includes("wav");
   $("fmtAiff").checked = (q.formats || []).includes("aiff");
   $("seed").value = r.seed ?? "";

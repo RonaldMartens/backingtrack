@@ -27,6 +27,9 @@ Een alternatieve SoundFont (MuseScore General, groter, ~200 MB):
 Elke `.sf2` in `soundfonts/` of `~/Library/Audio/Sounds/Banks/` wordt automatisch gevonden;
 je kunt er ook een kiezen met `BACKINGTRACK_SOUNDFONT=/pad/naar/bestand.sf2`.
 
+Voor de gesproken Yoga Nidra installeert `./install.sh` ook Node.js en de stem (Kokoro-82M, `voice/`).
+Zonder Node werkt de meditatiemodus gewoon, alleen zonder stem.
+
 ## 2. Starten
 
 ```bash
@@ -94,11 +97,16 @@ BackingTrack/
 │   ├── library.py        # genres, sferen, akkoordenschema's, referentienummers
 │   ├── analyzer.py       # referentie → profiel (bibliotheek / Claude API / heuristiek)
 │   ├── arranger.py       # maten berekenen, songstructuur, akkoorden per sectie
-│   ├── generators.py     # drums, bas, keys, gitaar, pad
+│   ├── generators.py     # drums, percussie, bas, keys, gitaar, pad
 │   ├── midi_writer.py    # MIDI (Type 0 per stem, Type 1 compleet), markers, CC7/CC11
 │   ├── renderer.py       # FluidSynth, fade, mix, WAV/AIFF/M4A
 │   ├── storage.py        # sessiemappen in ~/Music/BackingTrack, ZIP
-│   └── engine.py         # alles aan elkaar: generate / preview
+│   ├── engine.py         # alles aan elkaar: generate / preview
+│   ├── meditation.py     # meditatiemodus: fases, drone/pad/shakuhachi, klankschalen, mix
+│   ├── nature.py         # natuurgeluid: regen, zee en wind uit losse gebeurtenissen
+│   ├── nidra_script.py   # Yoga Nidra-tekst (8 fases)
+│   └── voice.py          # Kokoro-stem via Node, met cache per zin
+├── voice/                # kokoro.mjs + package.json (npm install via install.sh)
 ├── static/
 │   ├── index.html        # webinterface (Tailwind, responsive)
 │   └── app.js
@@ -152,6 +160,7 @@ bij een fout terug op de lokale schatting. De key wordt niet op de server opgesl
 | GET  | `/api/options` | sferen, genres, toonsoorten, schema's, instrumenten |
 | POST | `/api/analyze-reference` | `{reference, api_key?, use_claude}` → profiel |
 | POST | `/api/generate` | volledige sessie (MIDI + audio) |
+| POST | `/api/meditation` | zen-meditatie of Yoga Nidra (zie `MeditationRequest` in `app/meditation.py`) |
 | POST | `/api/preview` | snelle preview (8 maten refrein) → `url` |
 | GET  | `/api/preview/{session_id}` | mix van een sessie streamen |
 | GET  | `/api/sessions` / `/api/sessions/{id}` | sessies opvragen |
@@ -160,6 +169,44 @@ bij een fout terug op de lokale schatting. De key wordt niet op de server opgesl
 
 CORS staat standaard open (`*`); beperk dit met `BACKINGTRACK_CORS=https://...`.
 Andere uitvoermap: `BACKINGTRACK_OUTPUT=/pad`.
+
+## Meditatiemodus (zen en Yoga Nidra)
+
+Bovenaan schakel je tussen **🎸 Backingtrack** en **🧘 Meditatie**. Een meditatie heeft geen liedvorm maar fases:
+
+- **Zen-meditatie**: aankomen · verdiepen · stilte · terugkeren. Drie klankschaalslagen openen en sluiten de sessie.
+- **Yoga Nidra**: voorbereiding · sankalpa · rotatie van bewustzijn · adem · tegenstellingen · visualisatie ·
+  sankalpa · terugkeren (of *in slaap vallen*). De muziek wordt per fase stiller en lager.
+
+Instellingen: duur (5–60 min), grondtoon, toonladder (Yo, In, pentatonisch, dorisch), stemming (440 of 432 Hz),
+hoeveel er gebeurt, en de lagen:
+
+| Laag | Bron | Bestand |
+|---|---|---|
+| Drone: grondtoon + kwint die langzaam 'ademt' (6 per minuut) | SoundFont | `01_Drone.wav/.mid` |
+| Pad: open klanken uit de toonladder | SoundFont | `02_Pad.wav/.mid` |
+| Klankschalen: niet-harmonische boventonen, lange uitklank | gesynthetiseerd (MIDI: buisklokken) | `03_Bowls.wav/.mid` |
+| Shakuhachi: korte vrije frases, nooit door de stem heen | SoundFont | `04_Shakuhachi.wav/.mid` |
+| Natuur: regen (losse tikken, vaste druppelaars), zee (golven die geleidelijk aanrollen, helderder worden en lang uitlopen), wind (geleidelijke vlagen, ruisende bladeren, zacht huilen) | gesynthetiseerd | `05_Nature.wav` |
+| Stem (Yoga Nidra) | Kokoro, stem af_nicole | `06_Voice.wav` |
+
+`00_Mix.wav/.m4a` is de complete mix, `00_Arrangement.mid` heeft markers per fase en `Fases en tekst.txt` geeft de
+tijden en de uitgesproken tekst. Zet **Losse sporen** uit voor alleen de mix: een stem van 60 minuten is ±950 MB.
+
+### Gesproken begeleiding
+
+De schakelaar **🗣 Stem** staat bovenaan in kaart 1. Zen is altijd zonder stem; zet je de stem aan, dan schakelt de app naar Yoga Nidra.
+Dezelfde stem als de Guided Relaxation in FreqHeal: **Kokoro-82M** (Apache 2.0), stem **af_nicole**. Die stem is
+Engelstalig, dus de Yoga Nidra-tekst is Engels. De muziek gaat 6 dB zachter zodra de stem spreekt.
+
+- **In het midden** werkt ook op een speaker; **van oor tot oor** beweegt de stem tussen je oren (koptelefoon).
+  Bij de bodyscan komt de stem van de kant van het lichaamsdeel.
+- **Eigen sankalpa**: een korte zin in het Engels, bv. *I am calm and at peace*. Leeg = je kiest hem zelf in stilte.
+- De eerste keer wordt elke zin één keer gegenereerd en bewaard in `~/Library/Caches/BackingTrack/voice`
+  (±15 minuten). Vooraf klaarzetten kan met `~/.venvs/backingtrack/bin/python -m app.voice`.
+- Met stem bepaalt de tekst de minimale lengte (±20 min). Kies je korter, dan meldt de app de echte duur.
+
+FreqHeal en deze app zijn bedoeld voor ontspanning en vervangen geen medisch advies. Niet luisteren tijdens het rijden.
 
 ## Gitaarsolo's toevoegen
 

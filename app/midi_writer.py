@@ -1,6 +1,7 @@
 """Schrijft MIDI-bestanden (per instrument én een complete multitrack) met mido."""
 from __future__ import annotations
 
+import bisect
 import math
 from pathlib import Path
 from typing import Optional
@@ -40,16 +41,18 @@ def _clean_notes(notes: list[Note]) -> list[Note]:
 
 def _expression_curve(points: list[tuple[float, int]]):
     pts = sorted(points) or [(0.0, 100)]
+    beats = [b for b, _ in pts]
 
     def value(beat: float) -> float:
         if beat <= pts[0][0]:
             return pts[0][1]
-        for (b1, v1), (b2, v2) in zip(pts, pts[1:]):
-            if b1 <= beat < b2:
-                if b2 - b1 < 1e-6:
-                    return v2
-                return v1 + (v2 - v1) * (beat - b1) / (b2 - b1)
-        return pts[-1][1]
+        i = bisect.bisect_right(beats, beat) - 1
+        if i >= len(pts) - 1:
+            return pts[-1][1]
+        (b1, v1), (b2, v2) = pts[i], pts[i + 1]
+        if b2 - b1 < 1e-6:
+            return v2
+        return v1 + (v2 - v1) * (beat - b1) / (b2 - b1)
     return value
 
 
@@ -96,16 +99,13 @@ def _conductor_events(arr: Arrangement, markers: bool = True) -> list[tuple[int,
     return ev
 
 
-def _track_events(track: TrackData, arr: Arrangement, with_fade: bool) -> list[tuple[int, str, mido.Message]]:
+def _track_events(track: TrackData, arr: Arrangement, with_fade: bool,
+                  mix_ccs: bool = True) -> list[tuple[int, str, mido.Message]]:
     ch = track.channel
-    ev: list[tuple[int, str, object]] = [
-        (0, "meta", mido.MetaMessage("track_name", name=track.name)),
-        (0, "control_change", mido.Message("control_change", channel=ch, control=0, value=0)),
-        (0, "control_change", mido.Message("control_change", channel=ch, control=7, value=track.volume)),
-        (0, "control_change", mido.Message("control_change", channel=ch, control=10, value=track.pan)),
-        (0, "control_change", mido.Message("control_change", channel=ch, control=91, value=track.reverb)),
-        (0, "control_change", mido.Message("control_change", channel=ch, control=93, value=track.chorus)),
-    ]
+    ev: list[tuple[int, str, object]] = [(0, "meta", mido.MetaMessage("track_name", name=track.name))]
+    if mix_ccs:
+        ev += [(0, "control_change", mido.Message("control_change", channel=ch, control=cc, value=val))
+               for cc, val in ((0, 0), (7, track.volume), (10, track.pan), (91, track.reverb), (93, track.chorus))]
     if ch != 9:
         ev.insert(1, (0, "program_change", mido.Message("program_change", channel=ch, program=track.program)))
     for tick, val in _expression_events(track, arr, with_fade):
@@ -153,6 +153,9 @@ def write_full(tracks: list[TrackData], arr: Arrangement, path: Path, with_fade:
     end_tick = int(arr.total_beats * T)
     conductor = _conductor_events(arr) + [(0, "meta", mido.MetaMessage("track_name", name="Tempo & Markers"))]
     mid.tracks.append(_to_track(conductor, end_tick))
+    used: set[int] = set()
     for t in tracks:
-        mid.tracks.append(_to_track(_track_events(t, arr, with_fade), end_tick))
+        # Percussie deelt kanaal 10 met de drums: alleen het eerste spoor zet volume/pan/galm
+        mid.tracks.append(_to_track(_track_events(t, arr, with_fade, mix_ccs=t.channel not in used), end_tick))
+        used.add(t.channel)
     mid.save(str(path))

@@ -38,7 +38,7 @@ def profile_from_mood(mood: str, genre: Optional[str] = None, title: str = "",
         bpm=int(round((m["bpm"] + g["bpm"]) / 2)) if gid != m["genre"] else m["bpm"],
         key=key, verse=m["verse"], chorus=m["chorus"], bridge=m["bridge"],
         drum_style=g["drum_style"], bass_style=g["bass_style"], keys_style=g["keys_style"],
-        guitar_style=g["guitar_style"], pad_style=g["pad_style"],
+        guitar_style=g["guitar_style"], pad_style=g["pad_style"], perc_style=g.get("perc_style", "none"),
         velocity=int(round((m["velocity"] + g["velocity"]) / 2)), swing=g["swing"], color=g["color"],
         programs=dict(g["programs"]), description=m["description"],
     )
@@ -51,6 +51,7 @@ def profile_from_library(entry: dict) -> MusicProfile:
         verse=entry["verse"], chorus=entry["chorus"], bridge=entry["bridge"],
         drum_style=entry["drum_style"], bass_style=entry["bass_style"], keys_style=entry["keys_style"],
         guitar_style=entry["guitar_style"], pad_style=entry["pad_style"],
+        perc_style=entry.get("perc_style", lib.default_perc_style(entry["genre"])),
         velocity=entry["velocity"], swing=entry["swing"], color=entry.get("color", 0),
         programs=dict(entry["programs"]), description=entry["description"],
     )
@@ -101,6 +102,10 @@ color: 0 = drieklanken, 1 = septiemen, 2 = septiemen+nonen.
 - *_program: General MIDI programmanummer (0-gebaseerd). Keys bv. 0 piano, 4 Rhodes, 5 FM-piano, \
 7 clavinet, 16 orgel. Gitaar: 24 nylon, 25 staalsnarig, 26 jazz, 27 clean, 28 muted, 29 overdrive. \
 Bas: 32 akoestisch, 33 vinger, 34 plectrum, 35 fretless, 38 synthbas. Pad: 48/49 strijkers, 88-95 synth pads.
+- perc_style: aparte percussie naast het drumstel. pop_shaker = shaker in 16-den, tamboerijn op 2 en 4 in \
+het refrein; funk_congas = conga-tumbao met cowbell; latin_clave = son-clave, congas en güiro (latin, salsa, \
+Santana); cinematic = grote trommels (surdo/taiko-achtig), triangel en bell tree; none = geen aparte \
+percussie (kies dit voor jazz, blues, lo-fi en de meeste ballads tenzij het nummer duidelijk percussie heeft).
 - description: 1-3 zinnen in het Nederlands over sfeer, instrumentatie en speelstijl.
 - recognized: true als je het nummer kent, anders false (en schat dan op basis van artiest/titel).
 - canonical_title: 'Artiest - Titel' zoals jij het nummer kent."""
@@ -126,6 +131,7 @@ def _claude_schema() -> dict:
             "keys_style": {"type": "string", "enum": lib.KEYS_STYLES},
             "guitar_style": {"type": "string", "enum": lib.GUITAR_STYLES},
             "pad_style": {"type": "string", "enum": lib.PAD_STYLES},
+            "perc_style": {"type": "string", "enum": lib.PERC_STYLES + ["none"]},
             "velocity": integer,
             "swing": {"type": "number"},
             "color": integer,
@@ -137,7 +143,7 @@ def _claude_schema() -> dict:
         },
         "required": [
             "canonical_title", "recognized", "genre", "mood", "bpm", "key", "verse", "chorus", "bridge",
-            "drum_style", "bass_style", "keys_style", "guitar_style", "pad_style", "velocity", "swing",
+            "drum_style", "bass_style", "keys_style", "guitar_style", "pad_style", "perc_style", "velocity", "swing",
             "color", "keys_program", "guitar_program", "bass_program", "pad_program", "description",
         ],
     }
@@ -171,6 +177,7 @@ def _sanitize_claude(data: dict, reference: str) -> MusicProfile:
         bridge=valid_prog(data.get("bridge", ""), fallback.bridge),
         drum_style=data["drum_style"], bass_style=data["bass_style"], keys_style=data["keys_style"],
         guitar_style=data["guitar_style"], pad_style=data["pad_style"],
+        perc_style=data.get("perc_style") if data.get("perc_style") in lib.PERC_STYLES else "none",
         velocity=int(_clamp(int(data.get("velocity", 85)), 40, 120)),
         swing=float(_clamp(float(data.get("swing", 0.0)), 0.0, 1.0)),
         color=int(_clamp(int(data.get("color", 0)), 0, 2)),

@@ -31,6 +31,11 @@ def _selected(req: GenerateRequest) -> list[str]:
     return sel
 
 
+def _require_tracks(tracks: list) -> None:
+    if not tracks:
+        raise ValueError("Er valt niets te spelen: alleen percussie gekozen, maar de percussiestijl staat op 'Geen'.")
+
+
 def _timing(arr: Arrangement, fade: bool) -> tuple[float, Optional[float], Optional[float]]:
     """(totale lengte in s, fade-start in s, fade-einde in s)."""
     spb = arr.seconds_per_beat
@@ -139,6 +144,7 @@ def generate_session(req: GenerateRequest, folder: Optional[Path] = None,
     arr = build_arrangement(plan, req.duration_seconds, req.bridge, req.fade_outro, req.fade_bars, req.intro,
                             req.solos)
     tracks = generate_tracks(arr, instruments, req.humanize)
+    _require_tracks(tracks)
     warnings = plan.warnings
     solo_seed = req.solo_seed if req.solo_seed is not None else random.randint(1, 999_999)
     solo_tracks, solo_info = _solo_tracks(arr, req, solo_seed) if req.solos else ([], [])
@@ -229,6 +235,7 @@ def generate_preview(req: GenerateRequest) -> PreviewResult:
     instruments = _selected(req)
     arr = build_preview_arrangement(plan)
     tracks = generate_tracks(arr, instruments, req.humanize)
+    _require_tracks(tracks)
     warnings = plan.warnings
     storage.ensure_dirs()
     storage.cleanup_previews()
@@ -255,6 +262,8 @@ def set_solos(session_id: str, sreq: SoloRequest) -> dict:
     data = storage.load_session(session_id)
     if not data:
         raise ValueError("Nummer niet gevonden.")
+    if data.get("mode") == "meditation":
+        raise ValueError("Solo's horen bij backingtracks, niet bij een meditatie.")
     if not data.get("request"):
         raise ValueError("Solo's toevoegen kan alleen bij nummers die met deze app (server) zijn gemaakt, "
                          "niet bij tracks van de online HTML-app.")

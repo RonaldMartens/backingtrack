@@ -116,7 +116,8 @@ def apply_genre(profile: MusicProfile, genre: str) -> MusicProfile:
     data = profile.model_dump()
     data.update(
         genre=genre, drum_style=g["drum_style"], bass_style=g["bass_style"], keys_style=g["keys_style"],
-        guitar_style=g["guitar_style"], pad_style=g["pad_style"], swing=g["swing"], color=g["color"],
+        guitar_style=g["guitar_style"], pad_style=g["pad_style"], perc_style=g.get("perc_style", "none"),
+        swing=g["swing"], color=g["color"],
         programs=dict(g["programs"]), velocity=int(round((profile.velocity + g["velocity"]) / 2)),
     )
     return MusicProfile(**data)
@@ -127,6 +128,10 @@ def resolve_plan(req: GenerateRequest, preview: bool = False) -> Plan:
     profile = req.profile.model_copy(deep=True) if req.profile else profile_from_mood(req.mood)
     if req.genre and req.genre != "auto":
         profile = apply_genre(profile, req.genre)
+    if req.perc_style and req.perc_style != "auto":
+        if req.perc_style not in lib.PERC_STYLES and req.perc_style != "none":
+            raise ValueError(f"Onbekende percussiestijl: {req.perc_style}")
+        profile.perc_style = req.perc_style
 
     try:
         key = parse_key(req.key if req.key and req.key != "auto" else profile.key)

@@ -1,4 +1,4 @@
-"""Genereert nootdata per instrument (drums, bas, keys, gitaar, pad) op basis van het arrangement."""
+"""Genereert nootdata per instrument (drums, percussie, bas, keys, gitaar, pad) op basis van het arrangement."""
 from __future__ import annotations
 
 import bisect
@@ -272,6 +272,110 @@ def gen_drums(ctx: Ctx) -> TrackData:
             ctx.add(notes, b0 + st / 4.0, 0.25, inst, ctx.vel(max(e, 0.6), strength), swing=style != "epic")
 
     return TrackData("drums", "Drums", 9, 0, 105, 64, 35, 0, notes)
+
+
+# =========================================================================== #
+# PERCUSSIE (apart spoor naast de drums, ook op het GM-drumkanaal)
+# =========================================================================== #
+CLAP, TAMB, COWBELL = 39, 54, 56
+BONGO_HI, BONGO_LO, CONGA_MUTE, CONGA_OPEN, CONGA_LO = 60, 61, 62, 63, 64
+TIMB_HI, TIMB_LO, GUIRO_S, GUIRO_L, CLAVES = 65, 66, 73, 74, 75
+TRI_OPEN, SHAKER, BELLTREE, SURDO_MUTE, SURDO_OPEN = 81, 82, 84, 86, 87
+
+PERC_DUR = {TRI_OPEN: 2.0, BELLTREE: 3.0, GUIRO_L: 0.45, SURDO_OPEN: 1.0, TAMB: 0.3}
+
+
+def _shaker16(v: float) -> list:
+    """Shaker in 16-den met accent op de achtste-offbeats (tussen de hi-hat-slagen door)."""
+    return [(i, v * (0.95 if i % 4 == 2 else 0.7 if i % 4 == 0 else 0.5)) for i in range(16)]
+
+
+def _twice(hits: list) -> list:
+    return hits + [(s + 16, v) for s, v in hits]
+
+
+_TUMBAO = [(0, 0.55), (2, 0.3), (4, 0.85), (8, 0.55), (10, 0.3)]          # conga (gedempt/slap)
+_TUMBAO_OPEN = [(6, 0.6), (12, 0.9)]
+_SON_CLAVE_32 = [(0, 0.9), (6, 0.85), (12, 0.9), (20, 0.85), (24, 0.9)]   # 3-2 son-clave over 2 maten
+_GUIRO_L = [(0, 0.6), (8, 0.55)]
+_GUIRO_S = [(4, 0.45), (6, 0.4), (12, 0.45), (14, 0.4)]
+
+# bars: patroonlengte in maten (stappen 0..16*bars-1); tiers zoals bij de drums.
+# accent: (noot, sterkte) op tel 1 van een energiek deel; final: noten op het slotakkoord.
+PERC_PATTERNS: dict[str, dict] = {
+    "pop_shaker": {
+        "label": "Pop: shaker & tamboerijn", "bars": 1, "pan": 44, "reverb": 40, "swing": True,
+        "intro": {SHAKER: [(s, 0.5 if s % 4 == 0 else 0.4) for s in range(0, 16, 2)]},
+        "low": {SHAKER: _shaker16(0.7)},
+        "high": {SHAKER: _shaker16(0.8), TAMB: [(4, 0.85), (10, 0.35), (12, 0.85)]},
+        "accent": (TAMB, 0.95), "final": [TAMB],
+    },
+    "funk_congas": {
+        "label": "Funk: congas & cowbell", "bars": 1, "pan": 84, "reverb": 30, "swing": True,
+        "intro": {CONGA_MUTE: [(0, 0.4), (8, 0.4)], CONGA_OPEN: [(12, 0.6)], CONGA_LO: [(14, 0.55)]},
+        "low": {CONGA_MUTE: _TUMBAO, CONGA_OPEN: _TUMBAO_OPEN, CONGA_LO: [(14, 0.85)]},
+        "high": {CONGA_MUTE: _TUMBAO, CONGA_OPEN: _TUMBAO_OPEN, CONGA_LO: [(7, 0.5), (14, 0.9)],
+                 COWBELL: [(0, 0.75), (4, 0.6), (8, 0.75), (10, 0.4), (12, 0.6)],
+                 BONGO_HI: [(3, 0.45), (11, 0.45)]},
+        "accent": (CONGA_OPEN, 0.95), "final": [CONGA_LO, COWBELL],
+    },
+    "latin_clave": {
+        "label": "Latin: clave, congas & güiro", "bars": 2, "pan": 80, "reverb": 40, "swing": True,
+        "intro": {CLAVES: _SON_CLAVE_32},
+        "low": {CLAVES: _SON_CLAVE_32, CONGA_MUTE: _twice(_TUMBAO), CONGA_OPEN: _twice(_TUMBAO_OPEN),
+                CONGA_LO: _twice([(14, 0.85)]), GUIRO_L: _twice(_GUIRO_L), GUIRO_S: _twice(_GUIRO_S)},
+        "high": {CLAVES: _SON_CLAVE_32, CONGA_MUTE: _twice(_TUMBAO), CONGA_OPEN: _twice(_TUMBAO_OPEN),
+                 CONGA_LO: _twice([(14, 0.9)]), GUIRO_L: _twice(_GUIRO_L), GUIRO_S: _twice(_GUIRO_S),
+                 COWBELL: _twice([(0, 0.85), (4, 0.6), (6, 0.5), (8, 0.8), (12, 0.6), (14, 0.5)])},
+        "accent": (TIMB_HI, 0.95), "final": [TIMB_HI, TIMB_LO],
+    },
+    "cinematic": {
+        "label": "Cinematic: grote trommels & triangel", "bars": 2, "pan": 64, "reverb": 75, "swing": False,
+        "intro": {TRI_OPEN: [(0, 0.4)]},
+        "low": {SURDO_OPEN: [(0, 0.9), (16, 0.8)], SURDO_MUTE: [(10, 0.55), (26, 0.55), (28, 0.5)],
+                TRI_OPEN: [(0, 0.45)]},
+        "high": {SURDO_OPEN: [(0, 1.0), (6, 0.8), (12, 0.85), (16, 1.0), (22, 0.8), (28, 0.85)],
+                 SURDO_MUTE: [(3, 0.5), (9, 0.5), (19, 0.5), (25, 0.5)], TIMB_LO: [(30, 0.7), (31, 0.75)],
+                 SHAKER: _twice([(i, 0.4 if i % 2 else 0.5) for i in range(16)]),
+                 TRI_OPEN: [(0, 0.5), (16, 0.4)]},
+        "accent": (BELLTREE, 0.85), "final": [SURDO_OPEN, BELLTREE],
+    },
+}
+
+
+def gen_percussion(ctx: Ctx) -> Optional[TrackData]:
+    arr, p = ctx.arr, ctx.profile
+    style = PERC_PATTERNS.get(p.perc_style)
+    if style is None:            # "none": dit genre/nummer heeft geen aparte percussie
+        return None
+    nbars, swing = style["bars"], style["swing"]
+    notes: list[Note] = []
+
+    def hit(beat: float, inst: int, vel: float) -> None:
+        ctx.add(notes, beat, PERC_DUR.get(inst, 0.15), inst, vel, swing=swing,
+                jitter=0.6 if inst in (SURDO_OPEN, CLAVES) else 1.0)
+
+    for s, bar, b0, last in _bars(arr):
+        if _intro_silent(s, bar):
+            continue
+        e = s.energy_at(b0)
+        if _is_final_bar(s, last):
+            for inst in style["final"]:
+                ctx.add(notes, b0, PERC_DUR.get(inst, 0.5), inst, ctx.vel(1.0, 0.95), swing=False, jitter=0)
+            continue
+        tier = "intro" if s.kind == "intro" or e < 0.4 else ("low" if e < 0.7 else "high")
+        offset = ((bar - s.start_bar) % nbars) * 16
+
+        if bar == s.start_bar and s.kind in ("chorus", "bridge", "solo") and e > 0.55:
+            inst, strength = style["accent"]
+            ctx.add(notes, b0, PERC_DUR.get(inst, 0.3), inst, ctx.vel(e, strength), swing=False, jitter=0.5)
+
+        for inst, hits in style[tier].items():
+            for step, strength in hits:
+                if offset <= step < offset + 16:
+                    hit(b0 + (step - offset) / 4.0, inst, ctx.vel(e, strength * 0.95))
+
+    return TrackData("percussion", "Percussion", 9, 0, 95, style["pan"], style["reverb"], 0, notes)
 
 
 # =========================================================================== #
@@ -704,14 +808,17 @@ GENERATORS = {
     "keys": gen_keys,
     "guitar": gen_guitar,
     "pad": gen_pad,
+    "percussion": gen_percussion,
 }
 
 
 def generate_tracks(arr: Arrangement, instruments: list[str], humanize: bool = True) -> list[TrackData]:
     tracks = []
-    for inst in ["drums", "bass", "keys", "guitar", "pad"]:
+    for inst in ["drums", "bass", "keys", "guitar", "pad", "percussion"]:
         if inst in instruments:
             ctx = Ctx(arr, humanize)   # eigen RNG per spoor -> reproduceerbaar per seed
             ctx.rng.seed(f"{arr.plan.seed}-{inst}")
-            tracks.append(GENERATORS[inst](ctx))
+            track = GENERATORS[inst](ctx)
+            if track is not None:      # percussiestijl "none" levert geen spoor op
+                tracks.append(track)
     return tracks

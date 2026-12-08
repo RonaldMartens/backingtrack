@@ -36,6 +36,16 @@ if [ ! -s "$SF_FILE" ]; then
 fi
 ls -lh "$SF_FILE"
 
+echo "==> Stem voor Yoga Nidra (Kokoro-82M, stem af_nicole – zoals FreqHeal)"
+if ! command -v node >/dev/null 2>&1; then
+  brew install node || echo "    Node.js niet geïnstalleerd: de meditatiemodus werkt, maar zonder gesproken begeleiding."
+fi
+if command -v node >/dev/null 2>&1; then
+  (cd voice && npm install --no-audit --no-fund --loglevel=error)
+  echo "    Stem geïnstalleerd. De zinnen worden bij het eerste gebruik voorbereid (±15 min, eenmalig),"
+  echo "    of nu meteen met:  $VENV/bin/python -m app.voice"
+fi
+
 mkdir -p "$HOME/Music/BackingTrack"
 echo
 echo "Klaar! Start de app met:  ./start.sh"

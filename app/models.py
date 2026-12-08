@@ -21,6 +21,7 @@ class MusicProfile(BaseModel):
     keys_style: str
     guitar_style: str
     pad_style: str
+    perc_style: str = "none"          # aparte percussie; "none" = geen (ook voor oudere nummers)
     velocity: int = Field(85, ge=30, le=127)
     swing: float = Field(0.0, ge=0.0, le=1.0)
     color: int = Field(0, ge=0, le=2)
@@ -48,6 +49,7 @@ class Instruments(BaseModel):
     keys: bool = True
     guitar: bool = True
     pad: bool = True
+    percussion: bool = True
 
 
 class SoloSpec(BaseModel):
@@ -81,6 +83,7 @@ class GenerateRequest(BaseModel):
     fade_outro: bool = True
     fade_bars: int = Field(8, ge=4, le=8)
     instruments: Instruments = Field(default_factory=Instruments)
+    perc_style: str = "auto"          # "auto" = uit profiel/genre, anders een PERC_STYLES-waarde of "none"
     formats: list[Literal["wav", "aiff"]] = Field(default_factory=lambda: ["wav"])
     seed: Optional[int] = None
     humanize: bool = True
@@ -132,6 +135,8 @@ class SessionResult(BaseModel):
     profile: MusicProfile
     solos: list[dict] = Field(default_factory=list)
     mix_solo_url: Optional[str] = None
+    mode: str = "backing"                               # "backing" of "meditation"
+    meditation: dict = Field(default_factory=dict)      # samenvatting van een meditatiesessie
 
 
 class PreviewResult(BaseModel):

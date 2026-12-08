@@ -25,3 +25,6 @@ BackingTrack Tracks/
 
 # FastAPI-previews
 .previews/
+
+# Stem (Kokoro via Node)
+voice/node_modules/

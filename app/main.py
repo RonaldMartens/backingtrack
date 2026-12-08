@@ -21,6 +21,8 @@ from .guitar import chord_sheet
 from .sologuide import solo_guide
 from .config import OUTPUT_DIR, PREVIEW_DIR, STATIC_DIR, find_afconvert, find_fluidsynth, find_soundfont
 from .engine import generate_preview, generate_session, set_solos
+from .meditation import MeditationRequest, generate_meditation, voice_status
+from . import meditation
 from pydantic import BaseModel, Field
 
 from .models import AnalyzeRequest, AnalyzeResponse, GenerateRequest, PreviewResult, SessionResult, SoloRequest
@@ -65,6 +67,7 @@ def health() -> dict:
         "afconvert": find_afconvert(),
         "output_dir": str(OUTPUT_DIR),
         "claude_env_key": bool(os.environ.get("ANTHROPIC_API_KEY")),
+        "voice": voice_status(),
         **lifecycle.status(),
     }
 
@@ -77,6 +80,8 @@ def options() -> dict:
         "keys": key_options(),
         "progressions": lib.progression_options(),
         "instruments": [{"id": i["id"], "label": i["label"]} for i in lib.INSTRUMENTS],
+        "perc_styles": lib.perc_style_options(),
+        "meditation": meditation.options(),
         "references": lib.reference_titles(),
         "limits": {"bpm": [50, 180], "duration_seconds": [60, 600]},
     }
@@ -126,6 +131,18 @@ def generate(req: GenerateRequest) -> SessionResult:
             return generate_session(req)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/meditation", response_model=SessionResult)
+def generate_meditation_route(req: MeditationRequest) -> SessionResult:
+    """Zen-meditatie of Yoga Nidra (optioneel met stem). De eerste keer met stem kan enkele minuten duren."""
+    try:
+        with lifecycle.busy():
+            return generate_meditation(req)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/preview", response_model=PreviewResult)

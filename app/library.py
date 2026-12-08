@@ -11,6 +11,14 @@ KEYS_STYLES = ["pad_sustain", "ballad_arp", "comp_offbeat", "jazz_comp", "rhodes
 GUITAR_STYLES = ["arpeggio", "clean_arp_delay", "strum_8", "power_8", "funk_chops", "blues_shuffle",
                  "jazz_quarters", "lofi_pluck"]
 PAD_STYLES = ["wide", "swell", "soft"]
+PERC_STYLES = ["pop_shaker", "funk_congas", "latin_clave", "cinematic"]
+PERC_STYLE_LABELS = {
+    "pop_shaker": "Pop: shaker & tamboerijn",
+    "funk_congas": "Funk: congas & cowbell",
+    "latin_clave": "Latin: clave, congas & güiro",
+    "cinematic": "Cinematic: grote trommels & triangel",
+    "none": "Geen percussie",
+}
 
 INSTRUMENTS = [
     {"id": "drums", "label": "Drums", "number": 1, "file": "Drums"},
@@ -18,6 +26,7 @@ INSTRUMENTS = [
     {"id": "keys", "label": "Elektrische piano / Keys", "number": 3, "file": "Keys"},
     {"id": "guitar", "label": "Slaggitaar / Arpeggio", "number": 4, "file": "Guitar"},
     {"id": "pad", "label": "Atmosferische synth pad", "number": 5, "file": "Pad"},
+    {"id": "percussion", "label": "Percussie", "number": 6, "file": "Percussion"},
 ]
 
 # --------------------------------------------------------------------------- #
@@ -27,49 +36,49 @@ GENRES: dict[str, dict] = {
     "pop": {
         "label": "Pop", "tag": "Pop", "bpm": 112, "minor": False,
         "drum_style": "pop", "bass_style": "root_fifth", "keys_style": "comp_offbeat",
-        "guitar_style": "strum_8", "pad_style": "wide", "swing": 0.0, "velocity": 90, "color": 0,
+        "guitar_style": "strum_8", "pad_style": "wide", "perc_style": "pop_shaker", "swing": 0.0, "velocity": 90, "color": 0,
         "programs": {"keys": 4, "guitar": 25, "bass": 33, "pad": 89},
     },
     "rock": {
         "label": "Rock", "tag": "Rock", "bpm": 124, "minor": True,
         "drum_style": "rock", "bass_style": "eighth_drive", "keys_style": "pad_sustain",
-        "guitar_style": "power_8", "pad_style": "soft", "swing": 0.0, "velocity": 102, "color": 0,
+        "guitar_style": "power_8", "pad_style": "soft", "perc_style": "pop_shaker", "swing": 0.0, "velocity": 102, "color": 0,
         "programs": {"keys": 16, "guitar": 29, "bass": 34, "pad": 89},
     },
     "blues_rock_ballad": {
         "label": "Blues-Rock Ballad", "tag": "RockBallad", "bpm": 70, "minor": True,
         "drum_style": "ballad", "bass_style": "root_long", "keys_style": "ballad_arp",
-        "guitar_style": "clean_arp_delay", "pad_style": "wide", "swing": 0.0, "velocity": 82, "color": 0,
+        "guitar_style": "clean_arp_delay", "pad_style": "wide", "perc_style": "none", "swing": 0.0, "velocity": 82, "color": 0,
         "programs": {"keys": 5, "guitar": 27, "bass": 33, "pad": 89},
     },
     "funk": {
         "label": "Funk", "tag": "Funk", "bpm": 104, "minor": True,
         "drum_style": "funk", "bass_style": "funk_16", "keys_style": "funk_stabs",
-        "guitar_style": "funk_chops", "pad_style": "swell", "swing": 0.12, "velocity": 96, "color": 1,
+        "guitar_style": "funk_chops", "pad_style": "swell", "perc_style": "funk_congas", "swing": 0.12, "velocity": 96, "color": 1,
         "programs": {"keys": 7, "guitar": 27, "bass": 33, "pad": 90},
     },
     "jazz": {
         "label": "Jazz", "tag": "Jazz", "bpm": 132, "minor": False,
         "drum_style": "jazz_swing", "bass_style": "walking", "keys_style": "jazz_comp",
-        "guitar_style": "jazz_quarters", "pad_style": "soft", "swing": 1.0, "velocity": 76, "color": 2,
+        "guitar_style": "jazz_quarters", "pad_style": "soft", "perc_style": "none", "swing": 1.0, "velocity": 76, "color": 2,
         "programs": {"keys": 4, "guitar": 26, "bass": 32, "pad": 89},
     },
     "blues": {
         "label": "Blues", "tag": "Blues", "bpm": 96, "minor": False,
         "drum_style": "shuffle", "bass_style": "blues_shuffle", "keys_style": "blues_comp",
-        "guitar_style": "blues_shuffle", "pad_style": "soft", "swing": 1.0, "velocity": 90, "color": 1,
+        "guitar_style": "blues_shuffle", "pad_style": "soft", "perc_style": "none", "swing": 1.0, "velocity": 90, "color": 1,
         "programs": {"keys": 4, "guitar": 27, "bass": 33, "pad": 89},
     },
     "lofi": {
         "label": "Lo-Fi", "tag": "LoFi", "bpm": 80, "minor": False,
         "drum_style": "lofi", "bass_style": "lofi", "keys_style": "rhodes_lofi",
-        "guitar_style": "lofi_pluck", "pad_style": "soft", "swing": 0.55, "velocity": 70, "color": 2,
+        "guitar_style": "lofi_pluck", "pad_style": "soft", "perc_style": "none", "swing": 0.55, "velocity": 70, "color": 2,
         "programs": {"keys": 4, "guitar": 27, "bass": 33, "pad": 89},
     },
     "cinematic": {
         "label": "Cinematic / Episch", "tag": "Cinematic", "bpm": 76, "minor": True,
         "drum_style": "epic", "bass_style": "root_long", "keys_style": "ballad_arp",
-        "guitar_style": "arpeggio", "pad_style": "swell", "swing": 0.0, "velocity": 90, "color": 0,
+        "guitar_style": "arpeggio", "pad_style": "swell", "perc_style": "cinematic", "swing": 0.0, "velocity": 90, "color": 0,
         "programs": {"keys": 0, "guitar": 27, "bass": 33, "pad": 94},
     },
 }
@@ -166,7 +175,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "cinematic", "mood": "epic", "bpm": 62, "key": "Gm",
         "verse": "i:2 - iv:2 - VI - VII - i:2", "chorus": "VI - VII - i - i", "bridge": "iv - VI - VII - V",
         "drum_style": "ballad", "bass_style": "root_long", "keys_style": "pad_sustain",
-        "guitar_style": "clean_arp_delay", "pad_style": "swell", "velocity": 76, "swing": 0.0, "color": 0,
+        "guitar_style": "clean_arp_delay", "pad_style": "swell", "perc_style": "none", "velocity": 76, "swing": 0.0, "color": 0,
         "programs": {"keys": 16, "guitar": 27, "bass": 33, "pad": 94},
         "description": "Weids, traag en atmosferisch (~62 BPM) in G-mineur. Lange zwellende synth-pads en orgel, "
                        "spaarzame drums, ruimte voor lange gitaarnoten.",
@@ -207,7 +216,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "verse": "iv7 - VII7 - IIImaj7 - VImaj7 - iiø - V7 - i - i", "chorus": "iv7 - VII7 - IIImaj7 - VImaj7 - iiø - V7 - i - i",
         "bridge": "VI - V - i - i",
         "drum_style": "ballad", "bass_style": "root_long", "keys_style": "pad_sustain",
-        "guitar_style": "arpeggio", "pad_style": "wide", "velocity": 80, "swing": 0.0, "color": 1,
+        "guitar_style": "arpeggio", "pad_style": "wide", "perc_style": "latin_clave", "velocity": 80, "swing": 0.0, "color": 1,
         "programs": {"keys": 16, "guitar": 27, "bass": 33, "pad": 89},
         "description": "Latin-getinte instrumentale ballad (~72 BPM) in C-mineur, orgel en zachte pads.",
     },
@@ -217,7 +226,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "verse": "i - V - VII - IV - VI - III - iv - V", "chorus": "VI - III - V - i - VI - III - iv - V",
         "bridge": "i - V - VII - IV",
         "drum_style": "ballad", "bass_style": "root_fifth", "keys_style": "pad_sustain",
-        "guitar_style": "arpeggio", "pad_style": "soft", "velocity": 86, "swing": 0.0, "color": 0,
+        "guitar_style": "arpeggio", "pad_style": "soft", "perc_style": "pop_shaker", "velocity": 86, "swing": 0.0, "color": 0,
         "programs": {"keys": 16, "guitar": 25, "bass": 33, "pad": 89},
         "description": "Mysterieuze, rustig rollende rock (~74 BPM) in B-mineur met de typische dalende progressie.",
     },
@@ -226,7 +235,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "rock", "mood": "energetic", "bpm": 148, "key": "Dm",
         "verse": "i - VII - VI - V", "chorus": "III - VII - VI - VI", "bridge": "VI - VII - i - i",
         "drum_style": "pop", "bass_style": "root_fifth", "keys_style": "comp_offbeat",
-        "guitar_style": "strum_8", "pad_style": "soft", "velocity": 92, "swing": 0.0, "color": 0,
+        "guitar_style": "strum_8", "pad_style": "soft", "perc_style": "none", "velocity": 92, "swing": 0.0, "color": 0,
         "programs": {"keys": 4, "guitar": 27, "bass": 33, "pad": 89},
         "description": "Strakke, droge rock-shuffle (~148 BPM) in D-mineur, lichte clean gitaar.",
     },
@@ -253,7 +262,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "pop", "mood": "happy", "bpm": 119, "key": "E",
         "verse": "I - V - vi - IV", "chorus": "IV - I - V - vi", "bridge": "vi - IV - I - V",
         "drum_style": "rock", "bass_style": "eighth_drive", "keys_style": "comp_offbeat",
-        "guitar_style": "strum_8", "pad_style": "wide", "velocity": 98, "swing": 0.0, "color": 0,
+        "guitar_style": "strum_8", "pad_style": "wide", "perc_style": "pop_shaker", "velocity": 98, "swing": 0.0, "color": 0,
         "programs": {"keys": 0, "guitar": 27, "bass": 33, "pad": 89},
         "description": "Optimistische arena-rock (~119 BPM) in E, piano-riff en rechte achtsten op de bas.",
     },
@@ -262,7 +271,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "cinematic", "mood": "sad", "bpm": 69, "key": "Eb",
         "verse": "I - iii - vi - V", "chorus": "IV - I - V - V", "bridge": "IV - I - V - vi",
         "drum_style": "ballad", "bass_style": "root_long", "keys_style": "pad_sustain",
-        "guitar_style": "arpeggio", "pad_style": "swell", "velocity": 78, "swing": 0.0, "color": 0,
+        "guitar_style": "arpeggio", "pad_style": "swell", "perc_style": "cinematic", "velocity": 78, "swing": 0.0, "color": 0,
         "programs": {"keys": 16, "guitar": 27, "bass": 33, "pad": 89},
         "description": "Ingetogen, zwellende popballad (~69 BPM) in Es, orgel-pad die opbouwt naar een groots einde.",
     },
@@ -271,7 +280,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "pop", "mood": "sad", "bpm": 67, "key": "A",
         "verse": "I - iii - vi - IV", "chorus": "I - V - vi - IV", "bridge": "IV - V - vi - IV",
         "drum_style": "ballad", "bass_style": "root_long", "keys_style": "ballad_arp",
-        "guitar_style": "arpeggio", "pad_style": "soft", "velocity": 74, "swing": 0.0, "color": 0,
+        "guitar_style": "arpeggio", "pad_style": "soft", "perc_style": "none", "velocity": 74, "swing": 0.0, "color": 0,
         "programs": {"keys": 0, "guitar": 25, "bass": 33, "pad": 89},
         "description": "Pianoballad (~67 BPM) in A met doorlopende gebroken akkoorden.",
     },
@@ -280,7 +289,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "funk", "mood": "happy", "bpm": 116, "key": "Bm",
         "verse": "i7 - III - v7 - IV", "chorus": "i7 - III - v7 - IV", "bridge": "VI - VII - i7 - i7",
         "drum_style": "funk", "bass_style": "funk_16", "keys_style": "funk_stabs",
-        "guitar_style": "funk_chops", "pad_style": "swell", "velocity": 96, "swing": 0.08, "color": 1,
+        "guitar_style": "funk_chops", "pad_style": "swell", "perc_style": "funk_congas", "velocity": 96, "swing": 0.08, "color": 1,
         "programs": {"keys": 4, "guitar": 27, "bass": 33, "pad": 90},
         "description": "Disco-funk (~116 BPM): 16e-gitaarchops, strakke four-on-the-floor-achtige groove.",
     },
@@ -290,7 +299,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "verse": "i7:4 - VI7:4 - #vi7:4 - i7:4", "chorus": "i7:4 - VI7:4 - #vi7:4 - i7:4",
         "bridge": "iv7:2 - VII7:2 - i7:4",
         "drum_style": "funk", "bass_style": "root_fifth", "keys_style": "jazz_comp",
-        "guitar_style": "jazz_quarters", "pad_style": "soft", "velocity": 82, "swing": 0.2, "color": 2,
+        "guitar_style": "jazz_quarters", "pad_style": "soft", "perc_style": "funk_congas", "velocity": 82, "swing": 0.2, "color": 2,
         "programs": {"keys": 4, "guitar": 26, "bass": 32, "pad": 89},
         "description": "Modale soul-jazz (~112 BPM) in F-mineur, 16-maats vorm met piano-vamp.",
     },
@@ -308,7 +317,7 @@ REFERENCE_LIBRARY: list[dict] = [
         "genre": "rock", "mood": "epic", "bpm": 69, "key": "Em",
         "verse": "i - VII - VI - VI", "chorus": "VI - VII - i - i", "bridge": "iv - VI - VII - VII",
         "drum_style": "ballad", "bass_style": "root_long", "keys_style": "pad_sustain",
-        "guitar_style": "arpeggio", "pad_style": "wide", "velocity": 84, "swing": 0.0, "color": 0,
+        "guitar_style": "arpeggio", "pad_style": "wide", "perc_style": "none", "velocity": 84, "swing": 0.0, "color": 0,
         "programs": {"keys": 4, "guitar": 25, "bass": 34, "pad": 48},
         "description": "Ballad (~69 BPM) in E-mineur met arpeggio-gitaar en strijkers.",
     },
@@ -365,6 +374,14 @@ MOOD_KEYWORDS: dict[str, list[str]] = {
 def mood_options() -> list[dict]:
     return [{"value": k, "label": v["label"], "genre": v["genre"], "bpm": v["bpm"], "key": v["key"]}
             for k, v in MOODS.items()]
+
+
+def perc_style_options() -> list[dict]:
+    return [{"value": k, "label": v} for k, v in PERC_STYLE_LABELS.items()]
+
+
+def default_perc_style(genre: str) -> str:
+    return GENRES.get(genre, {}).get("perc_style", "none")
 
 
 def genre_options() -> list[dict]:

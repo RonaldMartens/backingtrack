@@ -1,0 +1,9 @@
+{
+  "name": "backingtrack-voice",
+  "private": true,
+  "description": "Lokale stem (Kokoro-82M, stem af_nicole) voor de Yoga Nidra-begeleiding",
+  "type": "module",
+  "dependencies": {
+    "kokoro-js": "1.2.1"
+  }
+}
