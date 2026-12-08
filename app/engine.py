@@ -12,13 +12,14 @@ from typing import Optional
 import numpy as np
 
 from . import library as lib
-from . import renderer, storage
+from . import renderer, sfx, storage
 from .arranger import Arrangement, build_arrangement, build_preview_arrangement, chord_chart, resolve_plan
 from .config import PREVIEW_DIR, find_afconvert, find_fluidsynth, find_soundfont
 from .generators import TrackData, generate_tracks
 from .midi_writer import write_full, write_stem
-from .models import FileInfo, GenerateRequest, PreviewResult, SessionResult, SoloRequest
+from .models import EffectsRequest, FileInfo, GenerateRequest, PreviewResult, SessionResult, SoloRequest
 from .solo import TONES, auto_style, auto_tone, solo_track
+from .theory import parse_key
 
 INSTRUMENT_META = {i["id"]: i for i in lib.INSTRUMENTS}
 TAIL_SECONDS = 3.5   # galmstaart na een strak slotakkoord
@@ -92,6 +93,9 @@ def _mix(stems: dict[str, np.ndarray]) -> np.ndarray:
 
 SOLO_PREFIX = "06_Solo_"
 SOLO_MIX = "00_Mix_met_solo"
+FX_STEM = "07_Effecten"
+FX_MIX = "00_Mix_met_effecten"
+FX_SHEET = "Effecten.txt"
 GENERATED_EXT = {".mid", ".wav", ".aiff", ".aif", ".m4a"}
 
 
@@ -134,6 +138,64 @@ def _solo_chart(solos: list[dict]) -> str:
                      f"{s['start_bar'] + s['bars']} ({s['bars']} maten, {s['style']}, {s['tone_label']})"
                      f"  ->  {s['name']}.wav / .mid")
     return "\n".join(lines) + "\n"
+
+
+def _write_mix(folder: Path, name: str, parts: dict, formats: list) -> Optional[str]:
+    if not parts:
+        return None
+    mix = _mix(parts)
+    renderer.write(mix, folder / f"{name}.wav", "WAV", "PCM_16")
+    if "aiff" in formats:
+        renderer.write(mix, folder / f"{name}.aiff", "AIFF")
+    ext = "m4a" if renderer.to_m4a(find_afconvert(), folder / f"{name}.wav", folder / f"{name}.m4a") else "wav"
+    return f"/api/sessions/{storage._url_id(folder.name)}/files/{name}.{ext}"
+
+
+def _remove_outputs(folder: Path, *names: str) -> None:
+    for name in names:
+        for ext in (".wav", ".aiff", ".m4a", ".txt"):
+            (folder / f"{name}{ext}").unlink(missing_ok=True)
+
+
+def _key_root(key_name: str) -> int:
+    try:
+        return parse_key(key_name).root
+    except (ValueError, TypeError):
+        return 0
+
+
+def _fx_outputs(folder: Path, effects: list, sections: list[dict], bpm: float, key_name: str,
+                n_samples: int, formats: list) -> tuple[Optional[np.ndarray], list[dict], list[str]]:
+    """Effectenspoor (07_Effecten) + overzicht maken, of weghalen als er geen effecten (meer) zijn."""
+    if not effects or n_samples <= 0:
+        _remove_outputs(folder, FX_STEM, FX_MIX)
+        (folder / FX_SHEET).unlink(missing_ok=True)
+        return None, [], []
+    audio, info, warns = sfx.build_stem(effects, sections, bpm, n_samples, _key_root(key_name))
+    if audio is None or not info:
+        _remove_outputs(folder, FX_STEM, FX_MIX)
+        (folder / FX_SHEET).unlink(missing_ok=True)
+        return None, info, warns
+    audio = renderer.protect_clip(audio)
+    if "wav" in formats or not formats:
+        renderer.write(audio, folder / f"{FX_STEM}.wav", "WAV")
+    if "aiff" in formats:
+        renderer.write(audio, folder / f"{FX_STEM}.aiff", "AIFF")
+    (folder / FX_SHEET).write_text(sfx.cue_sheet(info, bpm), encoding="utf-8")
+    return audio, info, warns
+
+
+def _section_list(arr: Arrangement) -> list[dict]:
+    sections = []
+    for s in arr.sections:
+        seen = []
+        for tc in s.chords:
+            if not seen or seen[-1] != tc.chord.symbol:
+                seen.append(tc.chord.symbol)
+        sections.append({"name": s.kind, "label": s.label, "start_bar": s.start_bar, "bars": s.bars,
+                         "energy": round((s.energy_start + s.energy_end) / 2, 2), "chords": seen[:16],
+                         "base_index": s.base_index, "solo": s.solo_no})
+    return sections
 
 
 def generate_session(req: GenerateRequest, folder: Optional[Path] = None,
@@ -180,34 +242,19 @@ def generate_session(req: GenerateRequest, folder: Optional[Path] = None,
             renderer.write(audio, folder / f"{stem_name}.wav", "WAV")
         if "aiff" in req.formats:
             renderer.write(audio, folder / f"{stem_name}.aiff", "AIFF")
-    sid = storage._url_id(folder.name)
-
-    def mix_file(name: str, parts: dict) -> Optional[str]:
-        if not parts:
-            return None
-        mix = _mix(parts)
-        renderer.write(mix, folder / f"{name}.wav", "WAV", "PCM_16")
-        if "aiff" in req.formats:
-            renderer.write(mix, folder / f"{name}.aiff", "AIFF")
-        ext = "m4a" if renderer.to_m4a(find_afconvert(), folder / f"{name}.wav", folder / f"{name}.m4a") else "wav"
-        return f"/api/sessions/{sid}/files/{name}.{ext}"
+    sections = _section_list(arr)
+    n_samples = len(next(iter(stems.values()))) if stems else 0
+    fx_audio, fx_info, fx_warn = _fx_outputs(folder, req.effects, sections, plan.bpm, plan.key.name, n_samples,
+                                             req.formats)
 
     backing = {k: v for k, v in stems.items() if k not in solo_ids}
-    mix_url = mix_file("00_Mix", backing)
+    fx_part = {"_fx": fx_audio} if fx_audio is not None else {}
+    mix_url = _write_mix(folder, "00_Mix", backing, req.formats)
+    mix_fx_url = _write_mix(folder, FX_MIX, {**backing, **fx_part}, req.formats) if fx_part else None
     mix_solo_url = None
     if solo_ids & set(stems):
         lead = {k: v * 1.1 for k, v in stems.items() if k in solo_ids}
-        mix_solo_url = mix_file(SOLO_MIX, {**backing, **lead})
-
-    sections = []
-    for s in arr.sections:
-        seen = []
-        for tc in s.chords:
-            if not seen or seen[-1] != tc.chord.symbol:
-                seen.append(tc.chord.symbol)
-        sections.append({"name": s.kind, "label": s.label, "start_bar": s.start_bar, "bars": s.bars,
-                         "energy": round((s.energy_start + s.energy_end) / 2, 2), "chords": seen[:16],
-                         "base_index": s.base_index, "solo": s.solo_no})
+        mix_solo_url = _write_mix(folder, SOLO_MIX, {**backing, **lead, **fx_part}, req.formats)
 
     keep = keep or {}
     result = SessionResult(
@@ -216,12 +263,13 @@ def generate_session(req: GenerateRequest, folder: Optional[Path] = None,
         title=plan.title, genre=plan.profile.genre, mood=plan.profile.mood, key=plan.key.name, bpm=plan.bpm,
         bars=arr.total_bars, duration_seconds=round(length_s, 1), requested_seconds=req.duration_seconds,
         seed=plan.seed, fade_outro=req.fade_outro, bridge=any(s.kind == "bridge" for s in arr.sections),
-        sections=sections, files=[], mix_url=mix_url, zip_url=f"/api/sessions/{sid}/zip",
+        sections=sections, files=[], mix_url=mix_url, zip_url=f"/api/sessions/{storage._url_id(folder.name)}/zip",
         audio_rendered=bool(stems), warnings=warnings, profile=plan.profile, solos=solo_info,
-        mix_solo_url=mix_solo_url,
+        mix_solo_url=mix_solo_url, effects=fx_info, mix_fx_url=mix_fx_url,
     )
     data = result.model_dump()
     data["request"] = req.model_dump(exclude={"profile"})
+    data["fx_warnings"] = fx_warn
     data["progressions"] = plan.progression_texts
     storage.save_session_json(folder, data)
     result.files = [FileInfo(**f) for f in storage.list_files(folder)]
@@ -275,4 +323,50 @@ def set_solos(session_id: str, sreq: SoloRequest) -> dict:
     req_data["solo_seed"] = sreq.seed
     req = GenerateRequest(**req_data)
     generate_session(req, folder=folder, keep={"created": data.get("created")})
+    return storage.load_session(folder.name)
+
+
+# --------------------------------------------------------------------------- #
+# Geluidseffecten: alleen het effectenspoor en de mixen opnieuw (de begeleiding blijft zoals hij is)
+# --------------------------------------------------------------------------- #
+def set_effects(session_id: str, ereq: EffectsRequest) -> dict:
+    folder = storage.session_path(session_id)
+    data = storage.load_session(session_id)
+    if not data:
+        raise ValueError("Nummer niet gevonden.")
+    if data.get("mode") == "meditation":
+        raise ValueError("Geluidseffecten horen bij backingtracks, niet bij een meditatie.")
+    if not data.get("request"):
+        raise ValueError("Effecten toevoegen kan alleen bij nummers die met deze app (server) zijn gemaakt.")
+    req_data = dict(data["request"])
+    req_data["effects"] = [e.model_dump() for e in ereq.effects]
+    formats = req_data.get("formats") or ["wav"]
+
+    # bestaande stems inlezen; ontbreken ze (bv. alleen AIFF), dan het hele nummer opnieuw opbouwen
+    stem_files = sorted(p for p in folder.glob("0[1-6]_*.wav"))
+    if not stem_files:
+        req_data["seed"] = data.get("seed", req_data.get("seed"))
+        if data.get("profile"):
+            req_data["profile"] = data["profile"]
+        generate_session(GenerateRequest(**req_data), folder=folder, keep={"created": data.get("created")})
+        return storage.load_session(folder.name)
+    backing, lead = {}, {}
+    for p in stem_files:
+        audio = renderer.load(p)
+        (lead if p.name.startswith(SOLO_PREFIX) else backing)[p.stem] = audio * (1.1 if p.name.startswith(SOLO_PREFIX) else 1.0)
+    n = min(len(a) for a in list(backing.values()) + list(lead.values()))
+    backing = {k: v[:n] for k, v in backing.items()}
+    lead = {k: v[:n] for k, v in lead.items()}
+
+    fx_audio, fx_info, fx_warn = _fx_outputs(folder, ereq.effects, data.get("sections", []), data.get("bpm", 100),
+                                             data.get("key", "C"), n, formats)
+    fx_part = {"_fx": fx_audio} if fx_audio is not None else {}
+    data["mix_fx_url"] = _write_mix(folder, FX_MIX, {**backing, **fx_part}, formats) if fx_part else None
+    if lead:
+        data["mix_solo_url"] = _write_mix(folder, SOLO_MIX, {**backing, **lead, **fx_part}, formats)
+    data["effects"] = fx_info
+    data["fx_warnings"] = fx_warn
+    data["request"] = {**data["request"], "effects": req_data["effects"]}
+    data["files"] = storage.list_files(folder)
+    storage.save_session_json(folder, data)
     return storage.load_session(folder.name)

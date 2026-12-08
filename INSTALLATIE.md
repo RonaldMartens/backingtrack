@@ -104,6 +104,7 @@ BackingTrack/
 │   ├── engine.py         # alles aan elkaar: generate / preview
 │   ├── meditation.py     # meditatiemodus: fases, drone/pad/shakuhachi, klankschalen, mix
 │   ├── nature.py         # natuurgeluid: regen, zee en wind uit losse gebeurtenissen
+│   ├── sfx.py            # geluidseffecten: bibliotheek, eigen effecten, effectenspoor
 │   ├── nidra_script.py   # Yoga Nidra-tekst (8 fases)
 │   └── voice.py          # Kokoro-stem via Node, met cache per zin
 ├── voice/                # kokoro.mjs + package.json (npm install via install.sh)
@@ -166,6 +167,10 @@ bij een fout terug op de lokale schatting. De key wordt niet op de server opgesl
 | GET  | `/api/sessions` / `/api/sessions/{id}` | sessies opvragen |
 | GET  | `/api/sessions/{id}/files/{naam}` | los bestand |
 | GET  | `/api/sessions/{id}/zip` | alles als ZIP |
+| POST | `/api/sessions/{id}/solos` | gitaarsolo's instellen (`SoloRequest`) |
+| POST | `/api/sessions/{id}/effects` | geluidseffecten instellen (`EffectsRequest`, lege lijst = weghalen) |
+| GET  | `/api/sfx` | effectenbibliotheek (ingebouwd + eigen map) |
+| GET  | `/api/sfx/preview?id=&bpm=&key=` | voorbeeld van één effect (WAV) |
 
 CORS staat standaard open (`*`); beperk dit met `BACKINGTRACK_CORS=https://...`.
 Andere uitvoermap: `BACKINGTRACK_OUTPUT=/pad`.
@@ -224,13 +229,57 @@ Eerst genereer je het nummer. Daarna voeg je in het blok **🎸 Gitaarsolo's** (
 Per solo krijg je een aparte `06_Solo_<n>_na<Deel>.wav` en `.mid`:
 
 - Elk bestand is net zo lang als het nummer en begint op maat 1. Zet het in Logic op maat 1, dan valt de solo precies op zijn plek.
-- `00_Mix` is de begeleiding zonder solo, om zelf mee te spelen. `00_Mix_met_solo` heeft de solo's erbij; in de speler wissel je met **Met solo** en **Zonder solo**.
+- `00_Mix` is de begeleiding zonder solo, om zelf mee te spelen. `00_Mix_met_solo` heeft de solo's erbij; in de speler wissel je met **Kaal**, **Met effecten** en **Met solo**.
 - `00_Arrangement.mid` bevat de solo's ook.
 - Gebruik je de MIDI met een eigen gitaarplugin, dan zitten de bends en het vibrato in de pitch bend (±2 halve tonen).
 
 Let op: de begeleiding wordt opnieuw gerenderd, dus heb je de stems al in Logic staan, importeer ze dan opnieuw.
 
 Solo's toevoegen kan alleen bij nummers die met deze app zijn gemaakt, niet bij tracks uit de online HTML-app.
+
+## Geluidseffecten toevoegen
+
+Net als solo's voeg je effecten toe nadat het nummer is gemaakt, in het blok **🎬 Geluidseffecten** onder de solo's.
+
+1. Zoek een effect (bv. *whoosh*, *riser*, *applaus*, *regen*) of kies een categorie. Luister met **▶** en voeg toe met **＋**.
+2. Kies per effect:
+   - **deel**, **maat** en **tel** (ook halve tellen, en *Einde van het deel*);
+   - **Begint op de tel** of **Eindigt op de tel**. Risers, roffels en omgekeerde bekkens eindigen standaard op de tel, zodat ze precies naar dat moment toe bouwen;
+   - **volume** (+6 tot −24 dB), **pan** en, bij doorlopende effecten en risers, de **lengte** in maten.
+   Met **⧉** zet je hetzelfde effect nog eens op een andere plek.
+3. Klik **🎬 Effecten toepassen**. Dat duurt een paar seconden: alleen het effectenspoor en de mixen worden opnieuw gemaakt, de begeleiding blijft gelijk.
+
+Je krijgt:
+
+- `07_Effecten.wav`: alle effecten in één spoor, net zo lang als het nummer. Zet het in Logic op maat 1.
+- `00_Mix_met_effecten`: begeleiding met effecten. Heeft het nummer solo's, dan zitten de effecten ook in `00_Mix_met_solo`.
+- `Effecten.txt`: welk effect waar (tijd, deel, maat, tel).
+
+Effecten zitten vast aan een deel van het nummer. Voeg je daarna solo's toe, dan schuiven ze netjes mee.
+
+### De bibliotheek
+
+Bijna 150 ingebouwde effecten in 15 categorieën:
+
+| Categorie | Voorbeelden |
+|---|---|
+| Overgangen | whoosh, swish, swoosh, omgekeerde whoosh, riser, tonale riser, uplifter, downlifter, omgekeerd bekken |
+| Impacts | filmische impact, boom, sub drop, metalen hit, slam, taiko, orkest-hit |
+| Filmisch | braam, stingers, drones, rumble, shimmer, gong |
+| Sci-fi | laser, power-up/-down, teleport, warp, alarm, robot-blips, ruimteschip |
+| Elektronica & UI | piepjes, melding, foutmelding, glitch, radioruis, kiestoon, aftellen en klok (op de tel) |
+| Retro | vinylgekraak, platenscratch, bandruis, 8-bit munt/sprong/power-up/explosie |
+| Muzikaal | crash, china, splash, snare-, tom-, pauken- en bekkenroffels, bellen, klankschaal |
+| FX-klanken | twaalf GM/GS-effectklanken (atmosfeer, kristal, echo-druppels …) in de toonsoort |
+| Natuur, dieren, mensen, voertuigen, huis, wapens | regen, zee, wind, vuur, onweer, vogels, hond, applaus, lachen, hartslag, helikopter, sirene, trein, deuren, telefoons, explosies … |
+
+Effecten met *in toonsoort* klinken in de toonsoort van het nummer. Een deel is zelf gesynthetiseerd, de rest komt uit de SoundFont.
+
+### Eigen effecten
+
+Zet audiobestanden (WAV, AIFF, FLAC, MP3, M4A, OGG) in `~/Music/BackingTrack/Effecten`. Een submap wordt een eigen groep.
+Klik in de app op **↻ Vernieuwen**; ze staan dan onder **📁 Eigen effecten**. Zo kun je ook geluiden gebruiken van
+Epidemic Sound (met abonnement, let op hun licentie), Freesound (let per geluid op de licentie) of eigen opnames.
 
 ## Een nummer verwijderen
 

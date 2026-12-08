@@ -2,7 +2,7 @@
 // API_BASE leeg = zelfde server. Een iOS-app gebruikt dezelfde endpoints.
 const API_BASE = "";
 const $ = (id) => document.getElementById(id);
-const state = { options: null, profile: null, busy: false };
+const state = { options: null, profile: null, busy: false, fxRows: [] };
 
 const SOURCE_LABEL = {
   library: "Lokale bibliotheek",
@@ -91,7 +91,18 @@ function clearReferenceOnStart() {
 })();
 window.addEventListener("pageshow", (e) => { if (e.persisted) { clearReferenceOnStart(); if (state.profile) clearProfile(false); } });
 
+// Home: alles leeg en opnieuw beginnen. Een verse pagina (met een unieke URL, zodat de browser geen
+// formulierwaarden terugzet); opgeslagen nummers blijven gewoon in de lijst staan.
+function goHome(e) {
+  if (e) e.preventDefault();
+  if (state.busy && !confirm("Er wordt nog iets gemaakt. Toch opnieuw beginnen? (Wat nu gemaakt wordt, komt daarna gewoon in je lijst.)")) return;
+  document.querySelectorAll("audio").forEach((a) => a.pause());
+  if (fxAudio) fxAudio.pause();
+  location.replace(location.pathname + "?start=" + Date.now());
+}
+
 async function init() {
+  if (/[?&]start=/.test(location.search)) history.replaceState(null, "", location.pathname);
   clearReferenceOnStart();
   const opts = await api("/api/options");
   state.options = opts;
@@ -177,6 +188,7 @@ function bindEvents() {
   $("btnReveal").addEventListener("click", revealSession);
   $("btnDelete").addEventListener("click", deleteSession);
   $("btnStop").addEventListener("click", stopServer);
+  ["btnHome", "btnLogo", "lnkHome"].forEach((id) => $(id).addEventListener("click", goHome));
   $("btnChords").addEventListener("click", openChords);
   $("btnSoloGuide").addEventListener("click", openSoloGuide);
   $("btnCloseSolo").addEventListener("click", closeSoloGuide);
@@ -184,8 +196,12 @@ function bindEvents() {
   $("btnSolos").addEventListener("click", () => makeSolos(false));
   $("btnRemoveSolos").addEventListener("click", () => makeSolos(true));
   $("btnAddSolo").addEventListener("click", addSoloRow);
-  $("mixWithSolo").addEventListener("click", () => playMix(true));
-  $("mixNoSolo").addEventListener("click", () => playMix(false));
+  $("fxSearch").addEventListener("input", renderFxList);
+  $("fxCat").addEventListener("change", renderFxList);
+  $("btnFxFolder").addEventListener("click", openFxFolder);
+  $("btnFxReload").addEventListener("click", () => loadFx(true));
+  $("btnFxApply").addEventListener("click", () => applyEffects(false));
+  $("btnFxRemove").addEventListener("click", () => applyEffects(true));
   $("btnCloseChords").addEventListener("click", closeChords);
   $("btnPrintChords").addEventListener("click", () => printWin("chordModal"));
   document.addEventListener("keydown", (e) => {
@@ -529,9 +545,12 @@ function showResult(r) {
   const firstAudio = playable.find((f) => !/count-in/i.test(f.name)) || playable[0];
   if (state.shownId !== r.id) { audio.pause(); audio.removeAttribute("src"); }
   state.shownId = r.id;
-  $("mixSwitch").classList.toggle("hidden", !(r.mix_solo_url && r.mix_url));
-  if (r.mix_solo_url && r.mix_url) playMix(true, false);
-  else if (r.mix_url) { audio.classList.remove("hidden"); audio.src = API_BASE + r.mix_url; $("playerLabel").textContent = "Volledige mix"; }
+  const mixes = availableMixes(r);
+  $("mixSwitch").classList.toggle("hidden", mixes.length < 2);
+  if (mixes.length > 1) {
+    const keepChoice = mixes.find((m) => m.id === state.mixChoice);
+    playMix((keepChoice || mixes[mixes.length - 1]).id, false);
+  } else if (r.mix_url) { audio.classList.remove("hidden"); audio.src = API_BASE + r.mix_url; $("playerLabel").textContent = "Volledige mix"; }
   else if (firstAudio) { audio.classList.remove("hidden"); audio.src = API_BASE + firstAudio.url; $("playerLabel").textContent = `Speelt: ${firstAudio.name} (geen mix; klik ▶ bij een bestand om een andere stem te horen)`; }
   else { audio.classList.add("hidden"); audio.removeAttribute("src"); $("playerLabel").textContent = ""; }
   $("btnRestore").classList.toggle("hidden", !r.request);
@@ -539,7 +558,7 @@ function showResult(r) {
 
   const w = $("resWarnings");
   w.innerHTML = "";
-  (r.warnings || []).forEach((t) =>
+  [...(r.warnings || []), ...(r.fx_warnings || [])].forEach((t) =>
     w.append(el("div", { class: "text-xs rounded-lg bg-amber-500/10 text-amber-300 px-3 py-2", text: t }))
   );
 
@@ -570,7 +589,8 @@ function showResult(r) {
         el("span", { class: "hidden sm:inline w-20 flex-none text-slate-500 text-xs",
                      text: med ? `${fmtTime(s.start_bar * 4)}–${fmtTime((s.start_bar + s.bars) * 4)}` : `maat ${s.start_bar + 1}–${s.start_bar + s.bars}` }),
         el("span", { class: "min-w-0 flex-1 text-slate-400 font-mono text-xs leading-relaxed break-words", text: s.chords.join(" · ") }),
-        soloAt(r, s) ? el("span", { class: "flex-none text-[10px] px-1.5 rounded bg-pink-500/20 text-pink-300", text: `🎸 solo ${soloAt(r, s).number}` }) : ""
+        soloAt(r, s) ? el("span", { class: "flex-none text-[10px] px-1.5 rounded bg-pink-500/20 text-pink-300", text: `🎸 solo ${soloAt(r, s).number}` }) : "",
+        fxCountAt(r, s) ? el("span", { class: "flex-none text-[10px] px-1.5 rounded bg-cyan-400/20 text-cyan-300", title: fxNamesAt(r, s), text: `🎬 ${fxCountAt(r, s)}` }) : ""
       )
     )
   );
@@ -596,6 +616,8 @@ function showResult(r) {
   });
   renderSoloBox(r);
   $("soloBox").classList.toggle("hidden", med);
+  renderFxBox(r);
+  $("fxBox").classList.toggle("hidden", med);
   if (window.innerWidth < 1024 && !state.keepScroll) $("result").scrollIntoView({ behavior: "smooth" });
   state.keepScroll = false;
 }
@@ -605,19 +627,35 @@ function soloAt(r, s) {
   return (r.solos || []).find((x) => x.start_bar === s.start_bar && x.bars === s.bars);
 }
 
-function playMix(withSolo, autoplay = true) {
+function availableMixes(r) {
+  const out = [];
+  const plain = r.mix_solo_url || r.mix_fx_url;
+  if (r.mix_url) out.push({ id: "plain", url: r.mix_url, label: plain ? "Kaal" : "Mix", title: "Alleen de begeleiding (om zelf te spelen)", on: "bg-amber-500 text-black" });
+  if (r.mix_fx_url) out.push({ id: "fx", url: r.mix_fx_url, label: "🎬 Met effecten", title: "Begeleiding met geluidseffecten", on: "bg-cyan-400 text-black" });
+  if (r.mix_solo_url) out.push({ id: "solo", url: r.mix_solo_url, label: r.mix_fx_url ? "🎸 Met solo + effecten" : "🎸 Met solo", title: "Volledige mix met solo's", on: "bg-pink-500 text-black" });
+  return out;
+}
+
+function playMix(which, autoplay = true) {
   const r = state.lastResult, audio = $("mixAudio");
   if (!r) return;
-  const url = withSolo ? r.mix_solo_url : r.mix_url;
-  if (!url) return;
+  const mixes = availableMixes(r);
+  const m = mixes.find((x) => x.id === which) || mixes[mixes.length - 1];
+  if (!m) return;
+  state.mixChoice = m.id;
   const t = audio.src ? audio.currentTime : 0, wasPlaying = !audio.paused;
   audio.classList.remove("hidden");
-  audio.src = API_BASE + url;
+  audio.src = API_BASE + m.url;
   audio.addEventListener("loadedmetadata", () => { try { audio.currentTime = t; } catch (_) {} }, { once: true });
   if (autoplay && wasPlaying) audio.play().catch(() => {});
-  $("playerLabel").textContent = withSolo ? "Volledige mix met solo's" : "Volledige mix zonder solo (om zelf te spelen)";
-  $("mixWithSolo").className = "px-2.5 py-1 " + (withSolo ? "bg-pink-500 text-black" : "bg-slate-800 hover:bg-slate-700");
-  $("mixNoSolo").className = "px-2.5 py-1 " + (!withSolo ? "bg-amber-500 text-black" : "bg-slate-800 hover:bg-slate-700");
+  $("playerLabel").textContent = m.title;
+  const sw = $("mixSwitch");
+  sw.innerHTML = "";
+  mixes.forEach((x) => {
+    const b = el("button", { class: "px-2.5 py-1 " + (x.id === m.id ? x.on : "bg-slate-800 hover:bg-slate-700"), title: x.title, text: x.label });
+    b.addEventListener("click", () => playMix(x.id));
+    sw.append(b);
+  });
 }
 
 const SOLO_STYLES = [["auto", "Stijl: auto"], ["melodisch", "Melodisch"], ["bluesy", "Bluesy (bends)"], ["virtuoos", "Virtuoos (snel)"]];
@@ -726,6 +764,208 @@ async function makeSolos(removeAll) {
   } finally {
     setBusy(false);
     ["btnSolos", "btnAddSolo", "btnRemoveSolos"].forEach((id) => ($(id).disabled = false));
+  }
+}
+
+// ------------------------------------------------------------------ geluidseffecten
+const FX_BEATS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
+const FX_GAINS = [6, 3, 0, -3, -6, -9, -12, -18, -24];
+const FX_PANS = [[-1, "Links"], [-0.6, "Links 60"], [-0.3, "Links 30"], [0, "Midden"], [0.3, "Rechts 30"], [0.6, "Rechts 60"], [1, "Rechts"]];
+const FX_LENGTHS = [0.5, 1, 2, 4, 8, 16, 32];
+let fxAudio = null;
+
+function fmtBeat(b) { const w = Math.floor(b) + 1; return b % 1 ? `${w}½` : String(w); }
+function fmtBars(b) { return b === 0.5 ? "½ maat" : b === 1 ? "1 maat" : `${b} maten`; }
+function fxSecKey(s) { return s.solo ? `s${s.solo}` : s.base_index != null ? `b${s.base_index}` : null; }
+function fxSections(r) {
+  let i = 0;
+  return (r.sections || []).map((s) => ({ ...s, key: s.solo ? `s${s.solo}` : `b${s.base_index ?? i++}` }));
+}
+function fxCountAt(r, s) { const k = fxSecKey(s); return k ? (r.effects || []).filter((e) => e.section === k).length : 0; }
+function fxNamesAt(r, s) { const k = fxSecKey(s); return (r.effects || []).filter((e) => e.section === k).map((e) => e.label).join(", "); }
+function fxIcon(e) { const c = state.fx && state.fx.categories.find((x) => x.id === e.cat); return c ? c.icon : "🎵"; }
+
+async function loadFx(force) {
+  if (state.fx && !force) return state.fx;
+  try { state.fx = await api("/api/sfx"); }
+  catch (e) { $("fxStatus").textContent = "Effectenlijst laden mislukt: " + e.message; return null; }
+  state.fxById = Object.fromEntries(state.fx.effects.map((e) => [e.id, e]));
+  const cat = $("fxCat"), cur = cat.value;
+  cat.innerHTML = "";
+  cat.append(option("", `Alle categorieën (${state.fx.effects.length})`));
+  state.fx.categories.forEach((c) => {
+    const n = state.fx.effects.filter((e) => e.cat === c.id).length;
+    if (n || c.id === "eigen") cat.append(option(c.id, `${c.icon} ${c.label} (${n})`));
+  });
+  cat.value = cur;
+  $("fxCounts").textContent = `${state.fx.counts.builtin} ingebouwd · ${state.fx.counts.user} eigen`;
+  renderFxList();
+  if (state.lastResult) renderFxRows();
+  if (force) $("fxStatus").textContent = `Lijst vernieuwd: ${state.fx.counts.user} eigen effect${state.fx.counts.user === 1 ? "" : "en"} gevonden.`;
+  return state.fx;
+}
+
+function renderFxList() {
+  const box = $("fxList");
+  box.innerHTML = "";
+  if (!state.fx) return;
+  const q = $("fxSearch").value.trim().toLowerCase();
+  const cat = $("fxCat").value;
+  const catLabel = Object.fromEntries(state.fx.categories.map((c) => [c.id, c.label]));
+  const list = state.fx.effects.filter((e) => (!cat || e.cat === cat) &&
+    (!q || `${e.label} ${catLabel[e.cat] || ""} ${e.group || ""}`.toLowerCase().includes(q)));
+  if (!list.length) {
+    box.append(el("p", { class: "p-3 text-xs text-slate-500", text: cat === "eigen"
+      ? "Nog geen eigen effecten. Zet audiobestanden in de map ‘Eigen effecten’ en klik op ↻ Vernieuwen."
+      : "Niets gevonden." }));
+    return;
+  }
+  list.forEach((e) => {
+    const tags = [];
+    if (e.tonal) tags.push("in toonsoort");
+    if (e.anchor === "end") tags.push("eindigt op de tel");
+    if (e.sus) tags.push("doorlopend");
+    if (e.group) tags.push(e.group);
+    const play = el("button", { class: "w-8 h-8 flex-none rounded-lg bg-slate-800 hover:bg-cyan-400 hover:text-black", title: "Beluisteren", text: "▶" });
+    play.addEventListener("click", () => previewFx(e.id, play));
+    const add = el("button", { class: "w-8 h-8 flex-none rounded-lg bg-slate-800 hover:bg-cyan-400 hover:text-black font-bold", title: "Toevoegen aan dit nummer", text: "＋" });
+    add.addEventListener("click", () => addFxRow(e.id));
+    box.append(el("div", { class: "flex items-center gap-2 px-2 py-1.5 hover:bg-slate-800/40" },
+      play,
+      el("span", { class: "flex-none w-6 text-center", text: fxIcon(e) }),
+      el("span", { class: "flex-1 min-w-0 truncate", text: e.label }),
+      el("span", { class: "hidden sm:inline text-[10px] text-slate-500 truncate max-w-[40%]", text: tags.join(" · ") }),
+      add));
+  });
+}
+
+function previewFx(id, btn) {
+  const r = state.lastResult || {};
+  if (!fxAudio) fxAudio = new Audio();
+  const same = fxAudio.dataset.id === id && !fxAudio.paused;
+  fxAudio.pause();
+  document.querySelectorAll(".fx-playing").forEach((b) => { b.textContent = "▶"; b.classList.remove("fx-playing"); });
+  if (same) return;
+  fxAudio = new Audio(`${API_BASE}/api/sfx/preview?id=${encodeURIComponent(id)}&bpm=${r.bpm || 100}&key=${encodeURIComponent(r.key || "C")}`);
+  fxAudio.dataset.id = id;
+  if (btn) { btn.textContent = "…"; btn.classList.add("fx-playing"); }
+  fxAudio.addEventListener("playing", () => { if (btn) btn.textContent = "■"; });
+  const reset = () => { if (btn) { btn.textContent = "▶"; btn.classList.remove("fx-playing"); } };
+  fxAudio.addEventListener("ended", reset);
+  fxAudio.addEventListener("error", () => { reset(); $("fxStatus").textContent = "Dit effect kon niet worden afgespeeld."; });
+  fxAudio.play().catch(() => {});
+}
+
+function renderFxBox(r) {
+  const can = !!r.request && r.mode !== "meditation";
+  $("fxForm").classList.toggle("hidden", !can);
+  $("fxUnavailable").classList.toggle("hidden", can);
+  $("fxStatus").textContent = "";
+  const req = (r.request && r.request.effects) || [];
+  state.fxRows = req.map((e) => ({ ...e }));
+  const n = (r.effects || []).length;
+  $("fxInfo").textContent = n ? `${n} effect${n > 1 ? "en" : ""} in het nummer` : "";
+  $("btnFxRemove").classList.toggle("hidden", !req.length);
+  $("btnFxApply").textContent = req.length ? "🎬 Effecten opnieuw toepassen" : "🎬 Effecten toepassen";
+  renderFxRows();
+  if (can) loadFx(false);
+}
+
+function addFxRow(id) {
+  const r = state.lastResult;
+  if (!r || !r.request) return;
+  if (state.fxRows.length >= 64) { $("fxStatus").textContent = "Maximaal 64 effecten per nummer."; return; }
+  const e = (state.fxById || {})[id] || {};
+  const secs = fxSections(r);
+  const last = state.fxRows[state.fxRows.length - 1];
+  const section = last ? last.section : (secs[1] || secs[0]).key;
+  state.fxRows.push({ effect: id, section, bar: 0, beat: 0, anchor: null, gain_db: 0, pan: 0,
+                      bars: e.adjustable && e.src !== "user" ? e.bars : null });
+  renderFxRows();
+  $("fxStatus").textContent = `‘${e.label || id}’ toegevoegd. Kies de plek en klik op ‘Effecten toepassen’.`;
+  const rows = $("fxRows");
+  if (rows.lastElementChild) rows.lastElementChild.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function renderFxRows() {
+  const box = $("fxRows"), r = state.lastResult;
+  box.innerHTML = "";
+  if (!r || !r.request) return;
+  if (!state.fxRows || !state.fxRows.length) {
+    box.append(el("p", { class: "text-xs text-slate-500", text: "Nog geen effecten. Zoek er hierboven een en klik op ＋." }));
+    return;
+  }
+  const secs = fxSections(r);
+  const secOpts = secs.map((s) => [s.key, `${s.label} (maat ${s.start_bar + 1})`]);
+  state.fxRows.forEach((row, k) => {
+    const e = (state.fxById || {})[row.effect] || { label: row.effect.replace(/^user:/, ""), anchor: "start", cat: "eigen" };
+    let sec = secs.find((s) => s.key === row.section);
+    if (!sec) { sec = secs[0]; row.section = sec.key; }
+    row.bar = Math.min(row.bar, sec.bars);
+    const barOpts = Array.from({ length: sec.bars }, (_, i) => [i, `Maat ${i + 1}`]).concat([[sec.bars, "Einde van het deel"]]);
+    const play = el("button", { class: "w-7 h-7 rounded-lg bg-slate-800 hover:bg-cyan-400 hover:text-black flex-none", title: "Beluisteren", text: "▶" });
+    play.addEventListener("click", () => previewFx(row.effect, play));
+    const dup = el("button", { class: "w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex-none", title: "Nog een keer (kopie op een andere plek)", text: "⧉" });
+    dup.addEventListener("click", () => { state.fxRows.splice(k + 1, 0, { ...row }); renderFxRows(); });
+    const del = el("button", { class: "w-7 h-7 rounded-lg bg-slate-800 hover:bg-red-500/80 text-slate-300 flex-none", title: "Dit effect weghalen", text: "✕" });
+    del.addEventListener("click", () => { state.fxRows.splice(k, 1); renderFxRows(); });
+    const controls = [
+      sel(secOpts, row.section, (v) => { row.section = v; renderFxRows(); }, "col-span-2"),
+      sel(barOpts, row.bar, (v) => (row.bar = Number(v))),
+      sel(FX_BEATS.map((b) => [b, `Tel ${fmtBeat(b)}`]), row.beat, (v) => (row.beat = Number(v))),
+      sel([["", e.anchor === "end" ? "Eindigt op de tel" : "Begint op de tel"],
+           [e.anchor === "end" ? "start" : "end", e.anchor === "end" ? "Begint op de tel" : "Eindigt op de tel"]],
+          row.anchor && row.anchor !== e.anchor ? row.anchor : "", (v) => (row.anchor = v || null)),
+      sel(FX_GAINS.map((g) => [g, `Volume ${g > 0 ? "+" : ""}${g} dB`]), row.gain_db, (v) => (row.gain_db = Number(v))),
+      sel(FX_PANS.map(([p, l]) => [p, l === "Midden" ? "Pan: midden" : l]), row.pan, (v) => (row.pan = Number(v))),
+    ];
+    if (e.adjustable) {
+      const opts = (e.src === "user" ? [["", "Heel bestand"]] : []).concat(FX_LENGTHS.map((b) => [b, `Lengte ${fmtBars(b)}`]));
+      controls.push(sel(opts, row.bars ?? "", (v) => (row.bars = v === "" ? null : Number(v))));
+    }
+    box.append(el("div", { class: "solo-row rounded-lg bg-slate-900/60 border border-slate-800 p-2.5" },
+      el("div", { class: "flex items-center gap-2 mb-2" },
+        el("span", { class: "flex-1 min-w-0 truncate text-sm font-semibold text-cyan-300", text: `${fxIcon(e)} ${e.label}` }),
+        play, dup, del),
+      el("div", { class: "grid grid-cols-2 sm:grid-cols-4 gap-2" }, ...controls)));
+  });
+}
+
+async function applyEffects(removeAll) {
+  const r = state.lastResult;
+  if (!r || state.busy) return;
+  if (removeAll && !confirm("Alle geluidseffecten uit dit nummer halen?")) return;
+  const effects = removeAll ? [] : (state.fxRows || []);
+  if (!removeAll && !effects.length) { $("fxStatus").textContent = "Voeg eerst een effect toe met ＋."; return; }
+  setBusy(true);
+  ["btnFxApply", "btnFxRemove"].forEach((id) => ($(id).disabled = true));
+  $("fxStatus").innerHTML = "";
+  $("fxStatus").append(el("span", { class: "spin mr-2 align-middle" }),
+    document.createTextNode(removeAll ? "Effecten weghalen…" : "Effecten maken en mixen…"));
+  try {
+    const res = await api(`/api/sessions/${encodeURIComponent(r.id)}/effects`, { effects });
+    state.keepScroll = true;
+    if (!removeAll) state.mixChoice = res.mix_solo_url ? "solo" : "fx";
+    showResult(res);
+    loadSessions();
+    const w = (res.fx_warnings || []).length;
+    $("fxStatus").textContent = removeAll ? "Effecten weggehaald."
+      : `Klaar! ${(res.effects || []).length} effect(en) geplaatst; de speler speelt nu de mix met effecten.` +
+        (w ? ` Let op: ${w} melding${w > 1 ? "en" : ""} hierboven.` : "");
+  } catch (e) {
+    $("fxStatus").textContent = "Effecten toepassen mislukt: " + e.message;
+  } finally {
+    setBusy(false);
+    ["btnFxApply", "btnFxRemove"].forEach((id) => ($(id).disabled = false));
+  }
+}
+
+async function openFxFolder() {
+  try {
+    const res = await api("/api/sfx/reveal", {});
+    $("fxStatus").textContent = `Map geopend: ${res.path}. Zet er audiobestanden in en klik daarna op ↻ Vernieuwen.`;
+  } catch (e) {
+    $("fxStatus").textContent = state.fx ? `De map staat op de Mac: ${state.fx.user_dir}` : e.message;
   }
 }
 

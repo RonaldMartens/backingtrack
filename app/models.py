@@ -66,6 +66,22 @@ class SoloRequest(BaseModel):
     seed: Optional[int] = None                     # leeg = elke keer een nieuwe variant
 
 
+class EffectSpec(BaseModel):
+    """Eén geluidseffect op een plek in het nummer: deel (b<n> = basisdeel, s<n> = solo), maat en tel daarin."""
+    effect: str = Field(max_length=400)
+    section: str = Field(pattern=r"^[bs]\d{1,3}$")
+    bar: int = Field(0, ge=0, le=64)                   # maat binnen het deel (0 = eerste maat)
+    beat: float = Field(0, ge=0, le=3.75)              # tel binnen de maat (0 = tel 1)
+    anchor: Optional[Literal["start", "end"]] = None   # None = standaard van het effect
+    gain_db: float = Field(0, ge=-30, le=12)
+    pan: float = Field(0, ge=-1, le=1)
+    bars: Optional[float] = Field(None, ge=0.25, le=64)   # lengte in maten (doorlopende effecten, risers)
+
+
+class EffectsRequest(BaseModel):
+    effects: list[EffectSpec] = Field(default_factory=list, max_length=64)
+
+
 class GenerateRequest(BaseModel):
     reference: Optional[str] = None
     profile: Optional[MusicProfile] = None
@@ -89,6 +105,7 @@ class GenerateRequest(BaseModel):
     humanize: bool = True
     solos: list[SoloSpec] = Field(default_factory=list, max_length=8)   # ingevoegde gitaarsolo's
     solo_seed: Optional[int] = None
+    effects: list[EffectSpec] = Field(default_factory=list, max_length=64)   # geluidseffecten
 
 
 class SectionInfo(BaseModel):
@@ -135,6 +152,8 @@ class SessionResult(BaseModel):
     profile: MusicProfile
     solos: list[dict] = Field(default_factory=list)
     mix_solo_url: Optional[str] = None
+    effects: list[dict] = Field(default_factory=list)   # geplaatste geluidseffecten
+    mix_fx_url: Optional[str] = None
     mode: str = "backing"                               # "backing" of "meditation"
     meditation: dict = Field(default_factory=dict)      # samenvatting van een meditatiesessie
 

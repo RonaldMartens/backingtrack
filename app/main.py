@@ -20,13 +20,15 @@ from .analyzer import analyze_reference
 from .guitar import chord_sheet
 from .sologuide import solo_guide
 from .config import OUTPUT_DIR, PREVIEW_DIR, STATIC_DIR, find_afconvert, find_fluidsynth, find_soundfont
-from .engine import generate_preview, generate_session, set_solos
+from .engine import generate_preview, generate_session, set_effects, set_solos
 from .meditation import MeditationRequest, generate_meditation, voice_status
 from . import meditation
 from pydantic import BaseModel, Field
 
-from .models import AnalyzeRequest, AnalyzeResponse, GenerateRequest, PreviewResult, SessionResult, SoloRequest
-from .theory import key_options
+from . import sfx
+from .models import (AnalyzeRequest, AnalyzeResponse, EffectsRequest, GenerateRequest, PreviewResult,
+                     SessionResult, SoloRequest)
+from .theory import key_options, parse_key
 
 app = FastAPI(title="BackingTrack Generator", version="1.0.0",
               description="Backingtrack-generator voor Logic Pro: MIDI + WAV/AIFF-stems per instrument.")
@@ -265,6 +267,54 @@ def session_solos(session_id: str, req: SoloRequest) -> dict:
         raise HTTPException(404, "Sessie niet gevonden")
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.post("/api/sessions/{session_id}/effects")
+def session_effects(session_id: str, req: EffectsRequest) -> dict:
+    """Geluidseffecten instellen: alleen het effectenspoor (07_Effecten) en de mixen worden opnieuw gemaakt.
+    Een lege lijst haalt alle effecten weer weg."""
+    try:
+        with lifecycle.busy():
+            return set_effects(session_id, req)
+    except FileNotFoundError:
+        raise HTTPException(404, "Sessie niet gevonden")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/sfx")
+def sfx_options() -> dict:
+    """De effectenbibliotheek: ingebouwde effecten + alles in de map Effecten."""
+    sfx.ensure_user_dir()
+    return sfx.options()
+
+
+@app.get("/api/sfx/preview")
+def sfx_preview(id: str, bpm: float = 100, key: str = "C") -> FileResponse:
+    """Kort voorbeeld van één effect (in de toonsoort en het tempo van het nummer)."""
+    try:
+        root = parse_key(key).root
+    except ValueError:
+        root = 0
+    try:
+        with lifecycle.busy():
+            path = sfx.preview_file(id, max(40.0, min(240.0, bpm)), root)
+    except ValueError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        raise HTTPException(500, f"Effect kon niet worden gemaakt: {e}")
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.post("/api/sfx/reveal")
+def sfx_reveal(request: Request) -> dict:
+    """Open de map Effecten in Finder (alleen vanaf de Mac zelf)."""
+    host = request.client.host if request.client else ""
+    if host not in LOCAL_HOSTS:
+        raise HTTPException(403, "Finder openen kan alleen op de Mac waarop BackingTrack draait.")
+    path = sfx.ensure_user_dir()
+    subprocess.Popen(["open", str(path)])
+    return {"ok": True, "path": str(path)}
 
 
 @app.get("/api/sessions/{session_id}/zip")

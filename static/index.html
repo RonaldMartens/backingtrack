@@ -96,11 +96,13 @@
 <body class="min-h-full text-slate-200 antialiased">
   <header class="border-b border-slate-800/80 sticky top-0 z-10 backdrop-blur bg-[#0f1115]/85">
     <div class="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
-      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 grid place-items-center text-xl">🎸</div>
+      <button id="btnLogo" title="Home: opnieuw beginnen" class="w-10 h-10 flex-none rounded-xl bg-gradient-to-br from-amber-400 to-orange-600 grid place-items-center text-xl">🎸</button>
       <div class="flex-1 min-w-0">
-        <h1 class="text-lg font-semibold leading-tight">BackingTrack Generator</h1>
+        <h1 class="text-lg font-semibold leading-tight"><a id="lnkHome" href="./" class="hover:text-amber-300">BackingTrack Generator</a></h1>
         <p class="text-xs text-slate-400 truncate">MIDI + audio-stems voor Logic Pro</p>
       </div>
+      <button id="btnHome" title="Alles leegmaken en opnieuw beginnen (je opgeslagen nummers blijven bewaard)"
+        class="text-xs px-3 py-1.5 rounded-full bg-slate-800 text-slate-200 border border-slate-700 hover:bg-amber-500 hover:text-black font-semibold">🏠 Home</button>
       <span id="healthBadge" class="text-xs px-2 py-1 rounded-full bg-slate-800 text-slate-400">…</span>
       <button id="btnStop" title="BackingTrack-server stoppen"
         class="text-xs px-3 py-1.5 rounded-full bg-red-600/20 text-red-300 border border-red-500/40 hover:bg-red-600 hover:text-white font-semibold">⏻ Stoppen</button>
@@ -356,10 +358,7 @@
         </div>
         <div class="flex items-center justify-between gap-2 mt-3">
           <p id="playerLabel" class="text-xs text-slate-500 min-w-0 truncate"></p>
-          <div id="mixSwitch" class="hidden flex-none flex rounded-lg overflow-hidden text-xs">
-            <button id="mixWithSolo" class="px-2.5 py-1 bg-slate-800">🎸 Met solo</button>
-            <button id="mixNoSolo" class="px-2.5 py-1 bg-slate-800">Zonder solo</button>
-          </div>
+          <div id="mixSwitch" class="hidden flex-none flex rounded-lg overflow-hidden text-xs"></div>
         </div>
         <audio id="mixAudio" controls class="w-full mt-1"></audio>
         <div id="resWarnings" class="mt-3 space-y-1"></div>
@@ -385,6 +384,35 @@
           </div>
           <p id="soloUnavailable" class="hidden text-xs text-slate-400 mt-1">Solo's toevoegen kan bij nummers die met deze app zijn gemaakt.
             Dit nummer komt uit de online HTML-app: gebruik daar ‘Genereer’ opnieuw of maak het hier opnieuw aan.</p>
+        </div>
+        <div id="fxBox" class="mt-5 rounded-xl border border-cyan-400/30 bg-cyan-400/5 p-3 sm:p-4">
+          <div class="flex items-baseline justify-between gap-2">
+            <h3 class="font-semibold">🎬 Geluidseffecten</h3>
+            <span id="fxInfo" class="text-xs text-cyan-300 text-right"></span>
+          </div>
+          <div id="fxForm">
+            <p class="text-xs text-slate-400 mt-1">Kies een effect, luister met ▶ en voeg het toe met ＋. Zet het daarna op een deel, maat en tel.
+              Risers, roffels en omgekeerde bekkens <b>eindigen</b> standaard op de gekozen tel, zodat ze precies naar dat moment toe bouwen.
+              Alle effecten samen worden één spoor <b>07_Effecten.wav</b> (begint op maat 1) plus een mix met effecten. De begeleiding zelf blijft gelijk.</p>
+            <div class="mt-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+              <input id="fxSearch" class="inp" placeholder="🔍 Zoek een effect, bv. whoosh, riser, applaus, regen…" autocomplete="off">
+              <select id="fxCat" class="inp"></select>
+            </div>
+            <div id="fxList" class="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-800 divide-y divide-slate-800/70 text-sm"></div>
+            <div class="flex flex-wrap items-center gap-2 mt-2 text-xs text-slate-400">
+              <button id="btnFxFolder" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">📁 Map ‘Eigen effecten’ openen</button>
+              <button id="btnFxReload" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200">↻ Vernieuwen</button>
+              <span id="fxCounts"></span>
+            </div>
+            <h4 class="text-xs uppercase tracking-wider text-slate-500 mt-4 mb-2">In dit nummer</h4>
+            <div id="fxRows" class="grid gap-2"></div>
+            <div class="flex flex-wrap gap-2 mt-3">
+              <button id="btnFxApply" class="btn bg-cyan-400 hover:bg-cyan-300 text-black text-sm">🎬 Effecten toepassen</button>
+              <button id="btnFxRemove" class="btn bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm hidden">Alle effecten weghalen</button>
+            </div>
+            <div id="fxStatus" class="text-xs text-slate-400 mt-2 min-h-[1rem]"></div>
+          </div>
+          <p id="fxUnavailable" class="hidden text-xs text-slate-400 mt-1">Effecten toevoegen kan bij nummers die met deze app zijn gemaakt.</p>
         </div>
         <h3 class="text-xs uppercase tracking-wider text-slate-500 mt-5 mb-2">Bestanden</h3>
         <div id="files" class="grid gap-1 text-sm"></div>
