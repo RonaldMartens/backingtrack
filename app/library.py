@@ -5,11 +5,11 @@ Referentieprofielen zijn bewuste benaderingen van de sfeer – geen transcriptie
 """
 from __future__ import annotations
 
-DRUM_STYLES = ["ballad", "pop", "rock", "funk", "shuffle", "jazz_swing", "lofi", "epic"]
-BASS_STYLES = ["root_long", "root_fifth", "eighth_drive", "walking", "funk_16", "blues_shuffle", "lofi"]
-KEYS_STYLES = ["pad_sustain", "ballad_arp", "comp_offbeat", "jazz_comp", "rhodes_lofi", "funk_stabs", "blues_comp"]
+DRUM_STYLES = ["ballad", "pop", "rock", "funk", "shuffle", "jazz_swing", "lofi", "epic", "slow_blues"]
+BASS_STYLES = ["root_long", "root_fifth", "eighth_drive", "walking", "funk_16", "blues_shuffle", "lofi", "slow_blues"]
+KEYS_STYLES = ["pad_sustain", "ballad_arp", "comp_offbeat", "jazz_comp", "rhodes_lofi", "funk_stabs", "blues_comp", "triplet_comp"]
 GUITAR_STYLES = ["arpeggio", "clean_arp_delay", "strum_8", "power_8", "funk_chops", "blues_shuffle",
-                 "jazz_quarters", "lofi_pluck"]
+                 "jazz_quarters", "lofi_pluck", "triplet_arp"]
 PAD_STYLES = ["wide", "swell", "soft"]
 PERC_STYLES = ["pop_shaker", "funk_congas", "latin_clave", "cinematic"]
 PERC_STYLE_LABELS = {
@@ -27,6 +27,7 @@ INSTRUMENTS = [
     {"id": "guitar", "label": "Slaggitaar / Arpeggio", "number": 4, "file": "Guitar"},
     {"id": "pad", "label": "Atmosferische synth pad", "number": 5, "file": "Pad"},
     {"id": "percussion", "label": "Percussie", "number": 6, "file": "Percussion"},
+    {"id": "organ", "label": "Hammond-orgel", "number": 8, "file": "Organ"},
 ]
 
 # --------------------------------------------------------------------------- #

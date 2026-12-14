@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .arranger import Arrangement, Section
+from . import guitar_fx
 from .config import TICKS_PER_BEAT as T
 from .generators import Note, TrackData
 
@@ -209,10 +210,10 @@ class SoloBuilder:
 
     def build(self) -> list[_Ev]:
         sec = self.sec
-        total = sec.bars * 4.0
+        total = sec.bars * sec.bb
         r = self.rng
         evs: list[_Ev] = []
-        unit = 8.0 if sec.bars >= 4 else 4.0              # frases van 2 maten
+        unit = 2 * sec.bb if sec.bars >= 4 else sec.bb    # frases van 2 maten
         n = max(1, int(total // unit))
         prev_rhythm = None
         for k in range(n):
@@ -230,7 +231,7 @@ class SoloBuilder:
             # vraag & antwoord: frase 2, 4 … gebruiken vaak het ritme van de vorige frase
             ph, rhythm = self.phrase(start, length, density, target, reuse, last)
             if last and len(ph) > 1:
-                ph[-1].dur = max(ph[-1].dur, min(4.0, sec.end_beat - ph[-1].beat - 0.25))
+                ph[-1].dur = max(ph[-1].dur, min(sec.bb, sec.end_beat - ph[-1].beat - 0.25))
             evs += ph
             prev_rhythm = rhythm
         # dynamiek: opbouw door de solo
@@ -254,6 +255,8 @@ def solo_track(arr: Arrangement, section: Section, number: int, style: str, tone
     track = TrackData(id="solo", name=f"Solo {number} - {section.label}", channel=5, program=program,
                       volume=104, pan=64, reverb=58 if tone != "jazz" else 40, chorus=12)
     track.expression = [(0.0, 110)]
+    if guitar_fx.ENABLED:   # natuurgetrouwer: clean gitaar door een versterker-/speakerkastsimulatie
+        track.amp = {"overdrive": "lead_od", "distortion": "lead", "clean": "clean", "jazz": "jazz"}[tone]
     spb = arr.seconds_per_beat
     rng = random.Random(seed + number)
     bends: list[tuple[int, int]] = [(0, 0)]

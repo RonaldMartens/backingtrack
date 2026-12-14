@@ -1168,6 +1168,8 @@ def build_stem(effects: list, sections: list[dict], bpm: float, n_samples: int,
         bar = min(int(e.get("bar", 0)), sec["bars"])
         beat = float(e.get("beat", 0))
         bars = e.get("bars") if adjustable(s) else None
+        if bars:
+            bars = bars * float(sec.get("bb", 4.0)) / 4.0      # lengte in maten van deze maatsoort
         k = (e["effect"], bars)
         jobs[k] = None
         placed.append((i, e, s, sec, bar, beat, bars, k))
@@ -1184,7 +1186,7 @@ def build_stem(effects: list, sections: list[dict], bpm: float, n_samples: int,
         x = jobs.get(k)
         if x is None:
             continue
-        t = ((sec["start_bar"] + bar) * 4 + beat) * spb
+        t = ((sec["start_bar"] + bar) * float(sec.get("bb", 4.0)) + beat) * spb
         anchor = e.get("anchor") or s["anchor"]
         hit = len(x) if s["src"] == "synth" else _hit_point(x)       # synth-risers eindigen precies op de tel
         start = t if anchor == "start" else t - hit / SR

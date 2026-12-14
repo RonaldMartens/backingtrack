@@ -13,7 +13,7 @@ from .config import TICKS_PER_BEAT as T
 from .generators import Note, TrackData
 
 # Prioriteit bij gelijke tick: meta < program < cc < note_off < note_on
-_PRIO = {"meta": 0, "program_change": 1, "control_change": 2, "note_off": 3, "note_on": 4}
+_PRIO = {"meta": 0, "bank": 0.5, "program_change": 1, "control_change": 2, "note_off": 3, "note_on": 4}
 
 MIDO_KEYS = {"A", "A#m", "Ab", "Abm", "Am", "B", "Bb", "Bbm", "Bm", "C", "C#", "C#m", "Cb", "Cm", "D",
              "D#m", "Db", "Dm", "E", "Eb", "Ebm", "Em", "F", "F#", "F#m", "Fm", "G", "G#m", "Gb", "Gm"}
@@ -64,7 +64,7 @@ def fade_gain(t: float) -> float:
 
 def _expression_events(track: TrackData, arr: Arrangement, with_fade: bool) -> list[tuple[int, int]]:
     curve = _expression_curve(track.expression or [(0.0, 100)])
-    fade_start = arr.fade_start_bar * 4.0 if (with_fade and arr.fade_start_bar is not None) else None
+    fade_start = arr.fade_start_bar * arr.bar_beats if (with_fade and arr.fade_start_bar is not None) else None
     end = arr.total_beats
     events: list[tuple[int, int]] = []
     last_val = None
@@ -87,7 +87,7 @@ def _expression_events(track: TrackData, arr: Arrangement, with_fade: bool) -> l
 def _conductor_events(arr: Arrangement, markers: bool = True) -> list[tuple[int, str, mido.MetaMessage]]:
     ev = [
         (0, "meta", mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(arr.bpm))),
-        (0, "meta", mido.MetaMessage("time_signature", numerator=4, denominator=4)),
+        (0, "meta", mido.MetaMessage("time_signature", numerator=arr.plan.meter.num, denominator=arr.plan.meter.den)),
     ]
     k = arr.plan.key.name
     k = ENHARMONIC.get(k, k)
@@ -105,8 +105,11 @@ def _track_events(track: TrackData, arr: Arrangement, with_fade: bool,
     ev: list[tuple[int, str, object]] = [(0, "meta", mido.MetaMessage("track_name", name=track.name))]
     if mix_ccs:
         ev += [(0, "control_change", mido.Message("control_change", channel=ch, control=cc, value=val))
-               for cc, val in ((0, 0), (7, track.volume), (10, track.pan), (91, track.reverb), (93, track.chorus))]
+               for cc, val in ((7, track.volume), (10, track.pan), (91, track.reverb), (93, track.chorus))]
     if ch != 9:
+        bank = getattr(track, "bank", 0) or 0
+        ev.append((0, "bank", mido.Message("control_change", channel=ch, control=0, value=bank)))
+        ev.append((0, "bank", mido.Message("control_change", channel=ch, control=32, value=0)))
         ev.insert(1, (0, "program_change", mido.Message("program_change", channel=ch, program=track.program)))
     for tick, val in _expression_events(track, arr, with_fade):
         ev.append((tick, "control_change", mido.Message("control_change", channel=ch, control=11, value=val)))

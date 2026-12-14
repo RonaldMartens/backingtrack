@@ -1,6 +1,7 @@
 """Orkestratie: instellingen -> arrangement -> MIDI -> audio -> sessiemap."""
 from __future__ import annotations
 
+import dataclasses
 import random
 import shutil
 import uuid
@@ -12,10 +13,11 @@ from typing import Optional
 import numpy as np
 
 from . import library as lib
-from . import renderer, sfx, storage
+from . import guitar_fx, hammond, meter as meters, renderer, sfx, storage, tone_fx
+from .sounds import BASS_SOUNDS, ORGAN_SOUNDS
 from .arranger import Arrangement, build_arrangement, build_preview_arrangement, chord_chart, resolve_plan
 from .config import PREVIEW_DIR, find_afconvert, find_fluidsynth, find_soundfont
-from .generators import TrackData, generate_tracks
+from .generators import Note, TrackData, generate_tracks
 from .midi_writer import write_full, write_stem
 from .models import EffectsRequest, FileInfo, GenerateRequest, PreviewResult, SessionResult, SoloRequest
 from .solo import TONES, auto_style, auto_tone, solo_track
@@ -42,7 +44,7 @@ def _timing(arr: Arrangement, fade: bool) -> tuple[float, Optional[float], Optio
     spb = arr.seconds_per_beat
     end = arr.total_beats * spb
     if fade and arr.fade_start_bar is not None:
-        return end, arr.fade_start_bar * 4 * spb, end
+        return end, arr.fade_start_bar * arr.bar_beats * spb, end
     return end + TAIL_SECONDS, None, None
 
 
@@ -60,14 +62,22 @@ def _render_tracks(tracks: list[TrackData], arr: Arrangement, work: Path, fade: 
     n_samples = int(length_s * renderer.SAMPLE_RATE)
     tail_beats = TAIL_SECONDS / arr.seconds_per_beat + 1
 
+    def render(track: TrackData, name: str) -> np.ndarray:
+        mid = work / f"{name}.mid"
+        wav = work / f"{name}.wav"
+        # Render-MIDI zonder CC11-fade: de fade wordt sample-nauwkeurig op de audio gezet.
+        write_stem(track, arr, mid, with_fade=False, tail_beats=tail_beats)
+        renderer.render_midi(fs, sf2, mid, wav)
+        return renderer.fit_length(renderer.load(wav), n_samples)
+
     def one(track: TrackData) -> tuple[str, Optional[np.ndarray], Optional[str]]:
-        mid = work / f"{track.id}.mid"
-        wav = work / f"{track.id}.wav"
         try:
-            # Render-MIDI zonder CC11-fade: de fade wordt sample-nauwkeurig op de audio gezet.
-            write_stem(track, arr, mid, with_fade=False, tail_beats=tail_beats)
-            renderer.render_midi(fs, sf2, mid, wav)
-            audio = renderer.fit_length(renderer.load(wav), n_samples)
+            if track.amp:
+                audio = _render_guitar(track, render, arr.seconds_per_beat)
+            elif track.fx:
+                audio = _render_tone(track, render, arr.seconds_per_beat)
+            else:
+                audio = render(track, track.id)
             audio = renderer.apply_fade(audio, f_start, f_end)
             return track.id, renderer.protect_clip(audio), None
         except renderer.RenderError as e:
@@ -82,6 +92,84 @@ def _render_tracks(tracks: list[TrackData], arr: Arrangement, work: Path, fade: 
                 out[tid] = audio
     shutil.rmtree(work, ignore_errors=True)
     return out
+
+
+def _second_take(track: TrackData) -> list[Note]:
+    """Tweede 'opname' van dezelfde partij: net iets anders getimed en aangeslagen, zoals een echte dubbeltake."""
+    rng = random.Random(f"{track.id}-take2-{len(track.notes)}")
+    out = []
+    for n in track.notes:
+        tick = max(0, n.tick + int(rng.gauss(0, 7)))
+        out.append(Note(tick, n.dur, n.pitch, int(max(1, min(127, n.vel + rng.gauss(0, 6))))))
+    return out
+
+
+def _render_guitar(track: TrackData, render, spb: float) -> np.ndarray:
+    """Gitaar clean en droog renderen en door de versterker-/speakerkastsimulatie sturen."""
+    clean = dataclasses.replace(track, program=guitar_fx.render_program(track.amp, track.program),
+                                reverb=0, chorus=0, pan=64)
+    takes = [render(clean, track.id)]
+    if track.double:
+        takes.append(render(dataclasses.replace(clean, notes=_second_take(track)), f"{track.id}_b"))
+    delay_s = track.delay_beats * spb if track.delay_beats else None
+    return guitar_fx.process(takes, track.amp, pan=(track.pan - 64) / 63.0, delay_s=delay_s)
+
+
+def _render_tone(track: TrackData, render, spb: float) -> np.ndarray:
+    """Bas en orgel droog renderen en door hun eigen toonketen sturen (versterker, Leslie ...)."""
+    fx = track.fx or {}
+    dry = dataclasses.replace(track, reverb=0, chorus=0, pan=64, fx=None)
+    pan = (track.pan - 64) / 63.0
+    if fx.get("kind") == "bass":
+        return tone_fx.process_bass(render(dry, track.id), fx["tone"], pan=pan)
+    ref = render(dry, track.id)            # General-MIDI-orgel: alleen nog als niveaureferentie
+    sched = [(b * spb, f) for b, f in fx.get("schedule_beats") or []]
+    source = None
+    if fx.get("drawbars"):
+        source = hammond.render(track.notes, spb, len(ref), track.expression, fx["drawbars"],
+                                fx.get("perc", ""), fx.get("perc_fast", True))
+        if fx.get("full") and fx.get("full_beats"):
+            # de organist trekt in de luide delen drawbars uit: tweede registratie, met een korte 'trek'-overgang
+            full = hammond.render(track.notes, spb, len(ref), track.expression, fx["full"],
+                                  fx.get("perc", ""), fx.get("perc_fast", True))
+            from .config import SAMPLE_RATE as SR
+            mask = np.zeros(len(source), np.float32)
+            for a, z in fx["full_beats"]:
+                mask[max(0, int(a * spb * SR)):max(0, int(z * spb * SR))] = 1.0
+            ramp = int(0.35 * SR)
+            k = np.ones(ramp, np.float32) / ramp
+            mask = np.convolve(mask, k, mode="same")[:len(source)]
+            source = source * (1 - mask) + full[:len(source)] * mask
+    return tone_fx.process_organ([ref], {**fx, "schedule": sched}, pan=pan, source=source)
+
+
+def _style_note(plan, preview: bool = False, arr: Optional[Arrangement] = None,
+                instruments: Optional[list] = None) -> str:
+    """Korte uitleg voor de statusregel: welke speelstijl en welke akkoorden er deze keer gekozen zijn."""
+    parts = []
+    if plan.feel:
+        parts.append(f"Stijl: {plan.feel}")
+    parts.append(f"{plan.meter.name} · {plan.key.name} · {plan.bpm} BPM")
+    labels = " ".join(s.label for s in arr.sections) if arr else ""
+    extras = [name for name, word in (("stop-time", "stop-time"), ("breakdown", "Breakdown"), ("pre-chorus", "Pre-chorus"),
+                                      ("modulatie", "(+"), ("turnaround-intro", "turnaround"),
+                                      ("gitaar-intro", "Intro (gitaar)"), ("drum-intro", "Intro (drums)"),
+                                      ("keys-intro", "Intro (keys)")) if word in labels]
+    if extras and not preview:
+        parts.append("Vorm: " + ", ".join(extras))
+    prog = plan.chorus if preview else plan.verse
+    names = []
+    for ev in prog:
+        if not names or names[-1] != ev.chord.symbol:
+            names.append(ev.chord.symbol)
+    parts.append(("Refrein: " if preview else "Couplet: ") + " – ".join(names[:12]))
+    sounds = getattr(plan, "sounds", None) or {}
+    inst = set(instruments or [])
+    if "bass" in inst and sounds.get("bass") in BASS_SOUNDS:
+        parts.append("Bas: " + BASS_SOUNDS[sounds["bass"]]["label"])
+    if "organ" in inst and sounds.get("organ") in ORGAN_SOUNDS:
+        parts.append("Orgel: " + ORGAN_SOUNDS[sounds["organ"]]["label"])
+    return "  ·  ".join(parts)
 
 
 def _mix(stems: dict[str, np.ndarray]) -> np.ndarray:
@@ -185,6 +273,15 @@ def _fx_outputs(folder: Path, effects: list, sections: list[dict], bpm: float, k
     return audio, info, warns
 
 
+def _legacy(req_data: dict, data: dict) -> dict:
+    """Oudere sessies opnieuw opbouwen zoals ze gemaakt zijn (zonder latere variatie)."""
+    if "variety" not in req_data:
+        req_data["variety"] = 1 if "style_note" in data else 0
+    if "meter" not in req_data:
+        req_data["meter"] = "4/4"
+    return req_data
+
+
 def _section_list(arr: Arrangement) -> list[dict]:
     sections = []
     for s in arr.sections:
@@ -194,7 +291,7 @@ def _section_list(arr: Arrangement) -> list[dict]:
                 seen.append(tc.chord.symbol)
         sections.append({"name": s.kind, "label": s.label, "start_bar": s.start_bar, "bars": s.bars,
                          "energy": round((s.energy_start + s.energy_end) / 2, 2), "chords": seen[:16],
-                         "base_index": s.base_index, "solo": s.solo_no})
+                         "base_index": s.base_index, "solo": s.solo_no, "bb": s.bb})
     return sections
 
 
@@ -244,7 +341,7 @@ def generate_session(req: GenerateRequest, folder: Optional[Path] = None,
             renderer.write(audio, folder / f"{stem_name}.aiff", "AIFF")
     sections = _section_list(arr)
     n_samples = len(next(iter(stems.values()))) if stems else 0
-    fx_audio, fx_info, fx_warn = _fx_outputs(folder, req.effects, sections, plan.bpm, plan.key.name, n_samples,
+    fx_audio, fx_info, fx_warn = _fx_outputs(folder, req.effects, sections, arr.bpm, plan.key.name, n_samples,
                                              req.formats)
 
     backing = {k: v for k, v in stems.items() if k not in solo_ids}
@@ -262,13 +359,16 @@ def generate_session(req: GenerateRequest, folder: Optional[Path] = None,
         created=keep.get("created") or datetime.now().isoformat(timespec="seconds"),
         title=plan.title, genre=plan.profile.genre, mood=plan.profile.mood, key=plan.key.name, bpm=plan.bpm,
         bars=arr.total_bars, duration_seconds=round(length_s, 1), requested_seconds=req.duration_seconds,
-        seed=plan.seed, fade_outro=req.fade_outro, bridge=any(s.kind == "bridge" for s in arr.sections),
+        seed=plan.seed, meter=plan.meter.name, fade_outro=req.fade_outro, bridge=any(s.kind == "bridge" for s in arr.sections),
         sections=sections, files=[], mix_url=mix_url, zip_url=f"/api/sessions/{storage._url_id(folder.name)}/zip",
         audio_rendered=bool(stems), warnings=warnings, profile=plan.profile, solos=solo_info,
-        mix_solo_url=mix_solo_url, effects=fx_info, mix_fx_url=mix_fx_url,
+        mix_solo_url=mix_solo_url, effects=fx_info, mix_fx_url=mix_fx_url, style_note=_style_note(plan, arr=arr, instruments=instruments),
     )
     data = result.model_dump()
-    data["request"] = req.model_dump(exclude={"profile"})
+    # De effectieve instellingen bewaren (ook wat 'Verras me' koos), zodat opnieuw opbouwen identiek is
+    data["request"] = {**req.model_dump(exclude={"profile"}), "bpm": plan.bpm, "meter": plan.meter.name,
+                       "key": plan.key.name, "genre": plan.profile.genre, "mood": plan.profile.mood,
+                       "surprise": False}
     data["fx_warnings"] = fx_warn
     data["progressions"] = plan.progression_texts
     storage.save_session_json(folder, data)
@@ -292,6 +392,7 @@ def generate_preview(req: GenerateRequest) -> PreviewResult:
     seconds = arr.total_beats * arr.seconds_per_beat
     if not stems:
         return PreviewResult(url=None, bars=arr.total_bars, seconds=round(seconds, 1), audio_rendered=False,
+                             style_note=_style_note(plan, True, instruments=instruments),
                              warnings=warnings)
     mix = _mix(stems)
     wav = PREVIEW_DIR / f"preview_{pid}.wav"
@@ -299,6 +400,7 @@ def generate_preview(req: GenerateRequest) -> PreviewResult:
     m4a = PREVIEW_DIR / f"preview_{pid}.m4a"
     name = m4a.name if renderer.to_m4a(find_afconvert(), wav, m4a) else wav.name
     return PreviewResult(url=f"/api/preview/files/{name}", bars=arr.total_bars, seconds=round(seconds, 1),
+                         style_note=_style_note(plan, True, instruments=instruments),
                          audio_rendered=True, warnings=warnings)
 
 
@@ -315,7 +417,7 @@ def set_solos(session_id: str, sreq: SoloRequest) -> dict:
     if not data.get("request"):
         raise ValueError("Solo's toevoegen kan alleen bij nummers die met deze app (server) zijn gemaakt, "
                          "niet bij tracks van de online HTML-app.")
-    req_data = dict(data["request"])
+    req_data = _legacy(dict(data["request"]), data)
     req_data["seed"] = data.get("seed", req_data.get("seed"))
     if data.get("profile"):
         req_data["profile"] = data["profile"]
@@ -338,7 +440,7 @@ def set_effects(session_id: str, ereq: EffectsRequest) -> dict:
         raise ValueError("Geluidseffecten horen bij backingtracks, niet bij een meditatie.")
     if not data.get("request"):
         raise ValueError("Effecten toevoegen kan alleen bij nummers die met deze app (server) zijn gemaakt.")
-    req_data = dict(data["request"])
+    req_data = _legacy(dict(data["request"]), data)
     req_data["effects"] = [e.model_dump() for e in ereq.effects]
     formats = req_data.get("formats") or ["wav"]
 
@@ -358,7 +460,8 @@ def set_effects(session_id: str, ereq: EffectsRequest) -> dict:
     backing = {k: v[:n] for k, v in backing.items()}
     lead = {k: v[:n] for k, v in lead.items()}
 
-    fx_audio, fx_info, fx_warn = _fx_outputs(folder, ereq.effects, data.get("sections", []), data.get("bpm", 100),
+    qbpm = data.get("bpm", 100) * meters.get(data.get("meter")).tempo_factor      # kwart-tempo (6/8: x1,5)
+    fx_audio, fx_info, fx_warn = _fx_outputs(folder, ereq.effects, data.get("sections", []), qbpm,
                                              data.get("key", "C"), n, formats)
     fx_part = {"_fx": fx_audio} if fx_audio is not None else {}
     data["mix_fx_url"] = _write_mix(folder, FX_MIX, {**backing, **fx_part}, formats) if fx_part else None

@@ -141,6 +141,12 @@ async function init() {
   $("percStyle").append(option("auto", "Automatisch (passend bij genre)"));
   (opts.perc_styles || []).forEach((p) => $("percStyle").append(option(p.value, p.label)));
   $("inst_percussion")?.addEventListener("change", updatePercStyle);
+  $("bassSound").append(option("auto", "Automatisch (wisselt per nummer)"));
+  (opts.sounds?.bass || []).forEach((p) => $("bassSound").append(option(p.value, p.label)));
+  $("organSound").append(option("auto", "Automatisch (wisselt per nummer)"));
+  (opts.sounds?.organ || []).forEach((p) => $("organSound").append(option(p.value, p.label)));
+  $("inst_bass")?.addEventListener("change", updatePercStyle);
+  $("inst_organ")?.addEventListener("change", updatePercStyle);
   updatePercStyle();
 
   initMeditation(opts.meditation);
@@ -313,6 +319,8 @@ function clearProfile(resetInput) {
 function updatePercStyle() {
   const on = $("inst_percussion") ? $("inst_percussion").checked : false;
   $("percStyleWrap").classList.toggle("hidden", !on);
+  $("bassSoundWrap").classList.toggle("hidden", !($("inst_bass") && $("inst_bass").checked));
+  $("organSoundWrap").classList.toggle("hidden", !($("inst_organ") && $("inst_organ").checked));
 }
 
 // ------------------------------------------------------------------ meditatie
@@ -418,7 +426,7 @@ async function meditate() {
     let full = res;
     try { full = { ...res, ...(await api(`/api/sessions/${encodeURIComponent(res.id)}`)) }; } catch (_) {}
     showResult(full);
-    setStatus(`Klaar: ${res.folder}` + warnText(res.warnings));
+    setStatus(`Klaar: ${res.folder}` + (res.style_note ? `  ·  ${res.style_note}` : "") + warnText(res.warnings));
     loadSessions();
     checkHealth();
   } catch (e) {
@@ -463,6 +471,8 @@ function buildRequest() {
     mood: $("mood").value,
     genre: $("genre").value,
     key: $("key").value,
+    meter: $("meter").value,
+    surprise: $("surprise").checked && !state.profile,
     progression_mode: prog === "auto" ? "auto" : prog === "custom" ? "custom" : "preset",
     progression_preset: prog.startsWith("preset:") ? prog.slice(7) : null,
     progression_custom: prog === "custom" ? $("customProg").value.trim() : null,
@@ -474,6 +484,8 @@ function buildRequest() {
     fade_bars: parseInt($("fadeBars").value),
     instruments,
     perc_style: $("percStyle").value,
+    bass_sound: $("bassSound").value,
+    organ_sound: $("organSound").value,
     formats,
     seed: seed ? parseInt(seed) : null,
     humanize: $("humanize").checked,
@@ -489,7 +501,7 @@ async function preview() {
       $("previewCard").classList.remove("hidden");
       $("previewAudio").src = API_BASE + res.url;
       $("previewAudio").play().catch(() => {});
-      setStatus(`Preview klaar (${res.bars} maten, ${fmtTime(res.seconds)}).` + warnText(res.warnings));
+      setStatus(`Preview klaar (${res.bars} maten, ${fmtTime(res.seconds)}).` + (res.style_note ? ` ${res.style_note}.` : "") + warnText(res.warnings));
     } else {
       setStatus("Geen audio: " + (res.warnings.join(" ") || "renderen niet beschikbaar"), "error");
     }
@@ -512,7 +524,7 @@ async function generate() {
     let full = res;
     try { full = { ...res, ...(await api(`/api/sessions/${encodeURIComponent(res.id)}`)) }; } catch (_) {}
     showResult(full);   // volledige sessie: met opgeslagen instellingen (nodig voor solo's en ‘Instellingen overnemen’)
-    setStatus(`Klaar: ${res.folder}`);
+    setStatus(`Klaar: ${res.folder}` + (res.style_note ? `  ·  ${res.style_note}` : ""));
     loadSessions();
   } catch (e) {
     setStatus("Genereren mislukt: " + e.message, "error");
@@ -1060,6 +1072,8 @@ function restoreSettings(r) {
   else clearProfile(true);
   $("mood").value = q.mood || $("mood").value;
   $("genre").value = q.genre || "auto";
+  $("meter").value = ["4/4", "3/4", "6/8", "5/4"].includes(q.meter) ? q.meter : "auto";
+  $("surprise").checked = false; updateSurprise();
   $("key").value = [...$("key").options].some((o) => o.value === q.key) ? q.key : "auto";
   const prog = q.progression_mode === "preset" ? "preset:" + q.progression_preset : q.progression_mode === "custom" ? "custom" : "auto";
   $("progression").value = prog;
@@ -1078,6 +1092,9 @@ function restoreSettings(r) {
   for (const [k, v] of Object.entries(q.instruments || {})) if ($("inst_" + k)) $("inst_" + k).checked = !!v;
   if ($("inst_percussion") && !("percussion" in (q.instruments || {}))) $("inst_percussion").checked = false;
   $("percStyle").value = [...$("percStyle").options].some((o) => o.value === q.perc_style) ? q.perc_style : "auto";
+  if ($("inst_organ") && !("organ" in (q.instruments || {}))) $("inst_organ").checked = false;
+  for (const [id, k] of [["bassSound", "bass_sound"], ["organSound", "organ_sound"]])
+    $(id).value = [...$(id).options].some((o) => o.value === q[k]) ? q[k] : "auto";
   updatePercStyle();
   $("fmtWav").checked = (q.formats || []).includes("wav");
   $("fmtAiff").checked = (q.formats || []).includes("aiff");
@@ -1568,3 +1585,11 @@ async function stopServer() {
 }
 
 init().catch((e) => setStatus("Kan de server niet bereiken: " + e.message, "error"));
+
+
+// 'Verras me': sfeer, toonsoort en tempo worden per nummer gekozen -> die velden tonen we gedimd
+function updateSurprise() {
+  const on = $("surprise").checked && !state.profile;
+  ["mood", "key", "bpm", "bpmVal"].forEach((id) => { const el = $(id); if (el) el.style.opacity = on ? "0.4" : ""; });
+}
+if ($("surprise")) $("surprise").addEventListener("change", updateSurprise);

@@ -351,8 +351,9 @@ def split_progression(text: str) -> list[str]:
     return [t for t in re.split(r"[\s,|\-–—→>]+", text.strip()) if t]
 
 
-def parse_progression(text: str, key: Key) -> list[ChordEvent]:
-    """'Am - F - C - G', 'i - VI - III - VII', 'Am:2 F C:0.5 G:0.5' (getal = aantal maten)."""
+def parse_progression(text: str, key: Key, bar_beats: float = 4.0) -> list[ChordEvent]:
+    """'Am - F - C - G', 'i - VI - III - VII', 'Am:2 F C:0.5 G:0.5' (getal = aantal maten).
+    bar_beats = maatlengte in kwarten (4/4 = 4, 3/4 en 6/8 = 3, 5/4 = 5)."""
     events: list[ChordEvent] = []
     for tok in split_progression(text):
         bars = 1.0
@@ -363,9 +364,9 @@ def parse_progression(text: str, key: Key) -> list[ChordEvent]:
             except ValueError:
                 bars = 1.0
         if tok in ("%", "/") and events:
-            events.append(ChordEvent(events[-1].chord, bars * 4))
+            events.append(ChordEvent(events[-1].chord, bars * bar_beats))
             continue
-        events.append(ChordEvent(parse_chord_token(tok, key), bars * 4))
+        events.append(ChordEvent(parse_chord_token(tok, key), bars * bar_beats))
     if not events:
         raise ValueError("Leeg akkoordenschema")
     return events

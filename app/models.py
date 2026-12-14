@@ -50,6 +50,7 @@ class Instruments(BaseModel):
     guitar: bool = True
     pad: bool = True
     percussion: bool = True
+    organ: bool = False               # Hammond (nieuw; oudere sessies hebben geen orgel)
 
 
 class SoloSpec(BaseModel):
@@ -71,7 +72,7 @@ class EffectSpec(BaseModel):
     effect: str = Field(max_length=400)
     section: str = Field(pattern=r"^[bs]\d{1,3}$")
     bar: int = Field(0, ge=0, le=64)                   # maat binnen het deel (0 = eerste maat)
-    beat: float = Field(0, ge=0, le=3.75)              # tel binnen de maat (0 = tel 1)
+    beat: float = Field(0, ge=0, le=5.75)              # tel binnen de maat (0 = tel 1; 5/4 heeft er 5)
     anchor: Optional[Literal["start", "end"]] = None   # None = standaard van het effect
     gain_db: float = Field(0, ge=-30, le=12)
     pan: float = Field(0, ge=-1, le=1)
@@ -91,7 +92,10 @@ class GenerateRequest(BaseModel):
     progression_mode: Literal["auto", "preset", "custom"] = "auto"
     progression_preset: Optional[str] = None
     progression_custom: Optional[str] = None
-    bpm: int = Field(90, ge=50, le=180)
+    bpm: int = Field(90, ge=40, le=180)
+    meter: Literal["auto", "4/4", "3/4", "6/8", "5/4"] = "auto"   # auto = wisselend per nummer (meestal 4/4)
+    surprise: bool = False            # 'Verras me': sfeer, toonsoort, tempo en maatsoort per nummer zelf kiezen
+    variety: int = 3                  # versie van de variatie-engine (oude sessies: 0 = zoals ze gemaakt zijn)
     duration_seconds: int = Field(240, ge=60, le=600)
     song_name: Optional[str] = Field(None, max_length=80)   # eigen naam van het nummer (optioneel)
     intro: bool = True
@@ -100,6 +104,8 @@ class GenerateRequest(BaseModel):
     fade_bars: int = Field(8, ge=4, le=8)
     instruments: Instruments = Field(default_factory=Instruments)
     perc_style: str = "auto"          # "auto" = uit profiel/genre, anders een PERC_STYLES-waarde of "none"
+    bass_sound: str = "auto"          # basklank (sounds.BASS_SOUNDS) of "auto" = per nummer wisselend
+    organ_sound: str = "auto"         # Hammond-registratie (sounds.ORGAN_SOUNDS) of "auto"
     formats: list[Literal["wav", "aiff"]] = Field(default_factory=lambda: ["wav"])
     seed: Optional[int] = None
     humanize: bool = True
@@ -117,6 +123,7 @@ class SectionInfo(BaseModel):
     chords: list[str]
     base_index: Optional[int] = None    # positie in de basisstructuur (None = ingevoegde solo)
     solo: Optional[int] = None          # solonummer bij een ingevoegde gitaarsolo
+    bb: float = 4.0                     # maatlengte in kwarten (3/4 en 6/8: 3, 5/4: 5)
 
 
 class FileInfo(BaseModel):
@@ -149,6 +156,8 @@ class SessionResult(BaseModel):
     zip_url: str
     audio_rendered: bool
     warnings: list[str] = Field(default_factory=list)
+    style_note: str = ""        # gekozen speelstijl + akkoordenschema (voor de statusregel)
+    meter: str = "4/4"
     profile: MusicProfile
     solos: list[dict] = Field(default_factory=list)
     mix_solo_url: Optional[str] = None
@@ -164,3 +173,5 @@ class PreviewResult(BaseModel):
     seconds: float
     audio_rendered: bool
     warnings: list[str] = Field(default_factory=list)
+    style_note: str = ""        # gekozen speelstijl + akkoordenschema (voor de statusregel)
+    meter: str = "4/4"

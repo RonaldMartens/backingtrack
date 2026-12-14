@@ -172,6 +172,22 @@
             <select id="key" class="inp"></select>
           </div>
         </div>
+        <div class="grid sm:grid-cols-2 gap-3 mt-3">
+          <div>
+            <label class="lbl" for="meter">Maatsoort</label>
+            <select id="meter" class="inp">
+              <option value="auto">Automatisch (wisselend, meestal 4/4)</option>
+              <option value="4/4">4/4</option>
+              <option value="3/4">3/4 (wals)</option>
+              <option value="6/8">6/8 (tempo = gepunte kwart)</option>
+              <option value="5/4">5/4 (3+2)</option>
+            </select>
+          </div>
+          <label class="flex items-center justify-between gap-3 text-sm rounded-lg bg-slate-800/60 px-3 py-2 self-end">
+            <span><b>🎲 Verras me</b><br><span class="text-xs text-slate-400">Elk nummer zelf sfeer, toonsoort, tempo en maatsoort (album-variatie)</span></span>
+            <input id="surprise" type="checkbox" class="toggle">
+          </label>
+        </div>
         <div class="mt-3">
           <label class="lbl" for="progression">Akkoordenschema</label>
           <select id="progression" class="inp"></select>
@@ -181,7 +197,7 @@
         <div class="mt-4">
           <div class="flex items-center justify-between"><label class="lbl" for="bpm">Tempo</label>
             <span class="text-sm"><span id="bpmVal" class="font-semibold text-amber-300">90</span> BPM</span></div>
-          <input id="bpm" type="range" min="50" max="180" value="90" class="w-full">
+          <input id="bpm" type="range" min="40" max="180" value="90" class="w-full">
         </div>
         <div class="mt-3 grid grid-cols-2 gap-3">
           <div>
@@ -230,6 +246,16 @@
           <label for="percStyle"><span class="block text-sm">Percussiestijl</span>
             <span class="text-xs text-slate-500">Apart spoor naast de drums</span></label>
           <select id="percStyle" class="inp !w-60"></select>
+        </div>
+        <div id="bassSoundWrap" class="mt-3 flex items-center justify-between gap-3">
+          <label for="bassSound"><span class="block text-sm">Basklank</span>
+            <span class="text-xs text-slate-500">Instrument, versterker en speelwijze</span></label>
+          <select id="bassSound" class="inp !w-60"></select>
+        </div>
+        <div id="organSoundWrap" class="mt-3 flex items-center justify-between gap-3">
+          <label for="organSound"><span class="block text-sm">Hammond-registratie</span>
+            <span class="text-xs text-slate-500">Van zachte swell tot ultra vet, met Leslie</span></label>
+          <select id="organSound" class="inp !w-60"></select>
         </div>
         <div class="mt-4 grid grid-cols-2 gap-3 items-end">
           <div>

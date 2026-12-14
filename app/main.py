@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import library as lib
-from . import lifecycle, storage
+from . import lifecycle, sounds, storage
 from .analyzer import analyze_reference
 from .guitar import chord_sheet
 from .sologuide import solo_guide
@@ -83,6 +83,7 @@ def options() -> dict:
         "progressions": lib.progression_options(),
         "instruments": [{"id": i["id"], "label": i["label"]} for i in lib.INSTRUMENTS],
         "perc_styles": lib.perc_style_options(),
+        "sounds": sounds.options(),
         "meditation": meditation.options(),
         "references": lib.reference_titles(),
         "limits": {"bpm": [50, 180], "duration_seconds": [60, 600]},
